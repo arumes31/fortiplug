@@ -29,6 +29,7 @@
         "src/features/inbound-policy-check.js",
         "src/features/outbound-policy-check.js",
         "src/features/dos-policy-check.js",
+        "src/features/device-lookup.js",
         "src/main.js"
       ],
       "run_at": "document_idle"
