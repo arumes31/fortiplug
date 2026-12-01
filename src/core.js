@@ -122,9 +122,9 @@
     }
   };
 
-  FP.download = (filename, text) => {
+  FP.download = (filename, text, type = 'text/plain') => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.href = URL.createObjectURL(new Blob([text], { type }));
     a.download = filename;
     document.body.appendChild(a);
     a.click();

@@ -31,6 +31,7 @@ Copy the CLI config of filtered policies, copy & paste any policy, bulk-edit int
 | 🛡️ **Check inbound VIP policies** | Audit the current VDOM for the approved scanner exception and inbound block rules. Copy or download CLI for missing coverage and incorrect order. | FortiPlug button · toolbar popup |
 | 🛡️ **Check Outbound Policies** | Audit internal-to-WAN denies for SMB, directory services, threat ISDB destinations and the eworx IP blocklist. Copy or download CLI for gaps. | FortiPlug button · toolbar popup |
 | 🛡️ **DoS Policy Check** | Audit WAN DoS thresholds, logging, and quarantine, and generate ordered FortiOS CLI. | FortiPlug button · toolbar popup |
+| **Connected device lookup** | View link-up ports, detected devices, ARP entries, and MAC vendors. | FortiPlug button · toolbar popup |
 | 🩺 **Diagnose** | Shows what FortiPlug detects on the page (columns, IDs, selection, last right-click). | FortiPlug button |
 
 All changes go through the FortiGate REST API using **your existing GUI session** — no API token, no stored credentials.
@@ -162,6 +163,16 @@ The audit uses the existing GUI session and only reads firewall configuration. D
 2. Review the four outbound deny categories. **SMB** and **Directory** use destination `all`. Directory covers `LDAP_UDP`, `LDAPS`, `LDAP`, `KERBEROS` and `Kerberos Password`. **Threats** uses the configured Botnet, Phishing, Proxy, Spam, Tor and Malicious ISDB destinations and `Hosting-Bulletproof.Hosting`. **Blocklist** uses `eworx-IP-Blocklist` as the destination. All four use source `all` on their selected interfaces.
 3. Copy or download the proposed CLI. Compatible gaps share multi-interface policies. New and matching existing denies form the first block of rules on their outbound interface pairs. A matching disabled deny can be re-enabled and moved into that block. The findings list missing service, ISDB and address objects. The audit itself is read-only.
 
+### Connected device lookup
+
+Open **FortiPlug → Connected device lookup** on a FortiGate page. The table combines the current VDOM's ARP cache, device inventory, interface link state, and managed FortiSwitch observations. Filter by port, interface, hostname, IP address, MAC address, or vendor. When FortiGate reports a switch port for a MAC address, the table shows the switch and port.
+
+Select **Download CSV** to export the displayed rows with their column headers. Clear the filter to export the full table.
+
+The lookup reads observations already available to FortiGate. ARP cache entries can persist after a device disconnects. A device behind an unmanaged switch may appear with only its FortiGate interface. The dialog flags unavailable data sources and displays the data it could read.
+
+FortiPlug uses vendor information from FortiGate when available. It matches remaining MAC prefixes locally against the public IEEE registry used by [WHOIS](https://github.com/arumes31/whois). The registry download sends no device addresses.
+
 ### 🛡️ DoS Policy Check
 
 Open **FortiPlug → DoS Policy Check** from the Firewall Policy or DoS Policy page. For SD-WAN, the DoS check uses the direct WAN member interfaces on FortiOS 7.4 and 7.6.0. From 7.6.1, it uses `virtual-wan-link` when the default SD-WAN zone is active, or detected Internet-facing custom SD-WAN zones when applicable. Ordinary firewall zones still use their zone names. If the firmware version is unavailable, SD-WAN targets are flagged for review.
@@ -212,6 +223,7 @@ After changing a file, reload the extension in `about:debugging` (or rebuild / r
 | No **FP** button | Reload the FortiGate tab after installing / reloading the extension. Check FortiPlug is enabled in `about:addons`. |
 | *No "ID" column found* | Enable the **ID** column (see [Policy ID column](#policy-id-column)). |
 | No FortiPlug entries in the right-click menu | ID column visible? Then run **FortiPlug → Diagnose** right after the right-click and check the `Last right-click:` line. |
+| **Connected device lookup** | View link-up ports, detected devices, ARP entries, and MAC vendors. | FortiPlug button · toolbar popup |
 | *No GUI selection detected* in bulk edit | Tick the policies in the dialog. To improve detection, run **Diagnose** with rows selected and open an issue with the `Selected in GUI` / `Row elements` lines. |
 | *entry not found in datasource* | An interface isn't usable in policies on this FortiGate (member of SD-WAN, zone, switch, …). |
 | *Config backup not available* | Your admin profile lacks backup permission; the output was generated from the REST API instead. |
