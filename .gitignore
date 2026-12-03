@@ -3,3 +3,6 @@ web-ext-artifacts/
 *.zip
 .DS_Store
 Thumbs.db
+debug.log
+fortiplug-rename-*.csv
+fortiplug-connected-devices.csv

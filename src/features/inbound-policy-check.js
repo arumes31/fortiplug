@@ -3,7 +3,6 @@
 (() => {
   const FP = window.FortiPlug;
   const SCANNER = 'G_SecurityScanner';
-  const BLOCKLIST = 'eworx-IP-Blocklist';
   const SPAM_SERVICE = 'Spam-Spamming.Server';
   const THREAT_FAMILIES = ['botnet', 'hosting', 'malicious', 'phishing', 'proxy', 'tor', 'vpn'];
   const threatFamily = (name) => name.toLowerCase().split('-')[0].replace(/^phising$/, 'phishing');
@@ -118,6 +117,7 @@
 
   function policyChanges(data) {
     const { policies, vips, vipGroups, inventory, groupMembers, isdb, isdbGroups } = data;
+    const blocklist = FP.policyAudit.resolveIpBlocklist(inventory);
     const { wan: detectedWan, normalize, policyInterfaces } = wanInterfaces(data);
     const excluded = new Set(policyInterfaceExclusions(data.wirelessVaps).map(normalize));
     const wan = detectedWan.filter((name) => !excluded.has(name));
@@ -178,7 +178,7 @@
           p['srcaddr-negate'] !== 'enable',
         isdbNames: new Set([...named, ...ids.map((id) => byId.get(id)),
           ...names(p['internet-service-src-group']).flatMap((name) => byGroup.get(name) || [])].filter(Boolean)),
-        blocklist: !srcIsdb && src.some((name) => expandGroup(name).includes(BLOCKLIST)),
+        blocklist: !!blocklist.name && !srcIsdb && src.some((name) => expandGroup(name).includes(blocklist.name)),
       };
     });
 
@@ -305,7 +305,7 @@
       const denies = relevant.filter((rule) => rule.action === 'deny');
       const effective = eligible.filter((rule) => coverage(rule, path.vip));
       const missing = [];
-      if (!effective.some((rule) => rule.blocklist)) missing.push(['Blocklist', [BLOCKLIST], inventory.has(BLOCKLIST)]);
+      if (!effective.some((rule) => rule.blocklist)) missing.push(['Blocklist', [blocklist.name || 'IP-Blocklist'], !!blocklist.name]);
       const coveredIsdb = new Set(effective.filter((rule) => rule.srcIsdb).flatMap((rule) =>
         [...rule.isdbNames, ...(repairs.get(rule.id)?.appendIsdb || [])]));
       const threats = requiredThreats.filter((name) => !coveredIsdb.has(name)).sort();
@@ -358,9 +358,8 @@
       if (appendIsdb.size) details.push('Policy #' + id + ' — append ISDB sources: ' + [...appendIsdb].sort().join(', '));
     }
 
-    for (const name of [BLOCKLIST, SCANNER]) {
-      if (paths.size && !inventory.has(name)) notes.push('Required source object unavailable: ' + name + '.');
-    }
+    if (paths.size && !blocklist.name) notes.push('Blocklist requires review: ' + blocklist.issue);
+    if (paths.size && !inventory.has(SCANNER)) notes.push('Required source object unavailable: ' + SCANNER + '.');
     const { wildcard, targeted, scannerAnchors, scannerMoves, splitKinds } =
       groupDenies(newDenies, rules, scannerOrder, repairs);
     for (const scanner of scannerOrder) {

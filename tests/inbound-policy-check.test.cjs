@@ -41,7 +41,7 @@ function fixture(overrides = {}) {
     'monitor/router/ipv4': [],
     'cmdb/firewall/address': [],
     'cmdb/firewall/addrgrp': [{ name: 'G_SecurityScanner' }],
-    'cmdb/system/external-resource': [{ name: 'eworx-IP-Blocklist', type: 'address' }],
+    'cmdb/system/external-resource': [{ name: 'Example-IP-Blocklist', type: 'address' }],
     'cmdb/firewall/internet-service-name': [...threats, ...scanners, 'Microsoft-Azure'].map((name, id) => ({
       name, 'internet-service-id': id + 100,
     })),
@@ -77,6 +77,15 @@ async function audit(config = fixture(), version) {
   return { ...modal, calls };
 }
 
+test('requires a unique configured IP blocklist before creating an inbound blocklist rule', async () => {
+  const feeds = ['IP-Blocklist', 'Lab-IP-Blocklist'].map((name) => ({ name, type: 'address' }));
+  const report = await audit(fixture({ 'cmdb/system/external-resource': feeds }));
+  assert.match(report.notes.join(' '), /Multiple IP-Blocklist objects match/);
+  assert.doesNotMatch(report.text, /set srcaddr "(?:Lab-)?IP-Blocklist"/);
+  const unique = await audit(fixture({ 'cmdb/system/external-resource': feeds.slice(0, 1) }));
+  assert.match(unique.text, /set srcaddr "IP-Blocklist"/);
+});
+
 test('generates four ordered rules for an SD-WAN virtual server and reserves existing IDs', async () => {
   const report = await audit(fixture({ 'cmdb/firewall/policy': [entry(1, { status: 'disable' }), entry(10)] }));
   const cli = report.text;
@@ -85,7 +94,7 @@ test('generates four ordered rules for an SD-WAN virtual server and reserves exi
   assert.match(cli, /set srcintf "virtual-wan-link"/);
   assert.match(cli, /set dstintf "VL100"/);
   assert.match(cli, /set srcaddr "G_SecurityScanner"\n\s+set dstaddr "web"/);
-  assert.match(cli, /set srcaddr "eworx-IP-Blocklist"/);
+  assert.match(cli, /set srcaddr "Example-IP-Blocklist"/);
   assert.match(cli, /set internet-service-src-name "Botnet-C&C.Server".*"Spam-Spamming.Server".*"VPN-Anonymous.VPN"/);
   assert.ok(cli.includes('set internet-service-src-name ' + scanners.map((name) => '"' + name + '"').join(' ')));
   assert.equal((cli.match(/set match-vip enable/g) || []).length, 3);
@@ -102,7 +111,7 @@ test('excludes VIP paths on ignored interfaces and preserves other destinations 
       entry(8, { srcintf: refs('LB-EXADM'), dstaddr: refs('management') }),
       entry(9, { dstintf: refs('SYSLOG-ZONE'), dstaddr: refs('logging') }),
       entry(10, { dstintf: refs('VL100', 'LB-EXADM', 'SYSLOG-IF', 'LB-SSLVPN-DNS', 'LB-DNS') }),
-      block(7, { status: 'disable', srcaddr: refs('eworx-IP-Blocklist'), dstintf: refs('VL100', 'SYSLOG-IF') }),
+      block(7, { status: 'disable', srcaddr: refs('Example-IP-Blocklist'), dstintf: refs('VL100', 'SYSLOG-IF') }),
     ],
     'cmdb/firewall/vip': ['web', 'management', 'logging'].map((name) => ({ name, extintf: 'any' })),
     'cmdb/system/interface': [{ name: 'LB-EXADM', role: 'wan' }, { name: 'SYSLOG-IF', role: 'dmz' }],
@@ -145,7 +154,7 @@ test('accepts existing wildcard VIP denies, ISDB groups and VIP groups in config
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
       exception(99, { dstaddr: refs('published') }),
-      block(40, { srcaddr: refs('eworx-IP-Blocklist'), dstintf: refs('any') }),
+      block(40, { srcaddr: refs('Example-IP-Blocklist'), dstintf: refs('any') }),
       isdbBlock(30, threats),
       isdbBlock(15, [], { 'internet-service-src-group': refs('FortiGuard scanners') }),
       entry(5, { dstaddr: refs('published') }),
@@ -235,7 +244,7 @@ test('keeps denies separate when their interface lists would include a different
     'cmdb/firewall/vip': ['web', 'camera'].map((name) => ({ name, extintf: 'any' })),
     'cmdb/firewall/policy': [
       exception(66, web), exception(67, camera), exception(68, port7Web),
-      block(90, { ...port7Web, srcaddr: refs('eworx-IP-Blocklist') }),
+      block(90, { ...port7Web, srcaddr: refs('Example-IP-Blocklist') }),
       isdbBlock(91, threats, port7Web), isdbBlock(92, scanners, port7Web),
       entry(10, web), entry(20, camera), entry(30, port7Web),
     ],
@@ -274,7 +283,7 @@ test('recognizes wildcard denies for a new port forward added below them', async
     'cmdb/firewall/vip': ['web', 'new-port-forward'].map((name) => ({ name, extintf: 'any' })),
     'cmdb/firewall/policy': [
       exception(66),
-      block(58, { srcaddr: refs('eworx-IP-Blocklist') }),
+      block(58, { srcaddr: refs('Example-IP-Blocklist') }),
       isdbBlock(57, scanners),
       isdbBlock(59, threats),
       entry(10),
@@ -289,7 +298,7 @@ test('recognizes wildcard denies for a new port forward added below them', async
 test('repairs a late exception and partial, disabled and shadowed denies', async () => {
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
-      block(90, { srcaddr: refs('eworx-IP-Blocklist'), 'match-vip': 'disable', service: refs('HTTPS') }),
+      block(90, { srcaddr: refs('Example-IP-Blocklist'), 'match-vip': 'disable', service: refs('HTTPS') }),
       isdbBlock(41, [], { dstaddr: refs('web'), 'internet-service-src-id': [{ id: 100 + threats.length }] }),
       isdbBlock(50, scanners, { status: 'disable', service: refs('HTTPS') }),
       entry(20),
@@ -307,14 +316,14 @@ test('appends catalog additions to existing wildcard denies without creating per
   const egress = { dstintf: refs('_default') };
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
-      exception(66, { ...egress, dstaddr: refs('EX2019_HTTP', 'WEBSHOP-HTTPS') }),
-      block(58, { ...egress, 'match-vip': undefined, srcaddr: [{ q_origin_key: 'eworx-IP-Blocklist' }] }),
+      exception(66, { ...egress, dstaddr: refs('APP01_HTTP', 'PORTAL-HTTPS') }),
+      block(58, { ...egress, 'match-vip': undefined, srcaddr: [{ q_origin_key: 'Example-IP-Blocklist' }] }),
       isdbBlock(57, scanners.slice(0, 2), egress),
       isdbBlock(59, threats.filter((name) => !name.startsWith('Hosting-') && name !== 'Spam-Spamming.Server'), egress),
-      entry(30, { ...egress, dstaddr: refs('EX2019_HTTP') }),
-      entry(40, { ...egress, dstaddr: refs('WEBSHOP-HTTPS') }),
+      entry(30, { ...egress, dstaddr: refs('APP01_HTTP') }),
+      entry(40, { ...egress, dstaddr: refs('PORTAL-HTTPS') }),
     ],
-    'cmdb/firewall/vip': ['EX2019_HTTP', 'WEBSHOP-HTTPS'].map((name) => ({ name, extintf: 'any' })),
+    'cmdb/firewall/vip': ['APP01_HTTP', 'PORTAL-HTTPS'].map((name) => ({ name, extintf: 'any' })),
   }), 'v7.6.5');
   assert.match(report.title, /2 proposed/);
   assert.match(report.text, /edit 59\n\s+append internet-service-src-name "Hosting-Bulletproof.Hosting" "Spam-Spamming.Server"/);
@@ -323,13 +332,13 @@ test('appends catalog additions to existing wildcard denies without creating per
   assert.equal(report.filename, 'fortiplug-inbound-vip-branch.conf');
 });
 
-test('appends the VPN object to policy 33 only once for both 3CX VIPs', async () => {
-  const vipNames = ['TCP5001_3CX', 'TCP443_3CX'];
+test('appends the VPN object to policy 33 only once for both voice VIPs', async () => {
+  const vipNames = ['TCP5001_VOICE', 'TCP443_VOICE'];
   const lan = { dstintf: refs('lan') };
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
       exception(8, { ...lan, dstaddr: refs(...vipNames) }),
-      block(31, { ...lan, srcaddr: refs('eworx-IP-Blocklist') }),
+      block(31, { ...lan, srcaddr: refs('Example-IP-Blocklist') }),
       isdbBlock(32, scanners, lan),
       isdbBlock(33, threats.filter((name) => name !== 'VPN-Anonymous.VPN'), lan),
       entry(40, { ...lan, dstaddr: refs(...vipNames) }),
@@ -344,7 +353,7 @@ test('reports missing ISDB entries for an any-source-interface deny without edit
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
       exception(8),
-      block(31, { srcaddr: refs('eworx-IP-Blocklist') }),
+      block(31, { srcaddr: refs('Example-IP-Blocklist') }),
       isdbBlock(32, scanners),
       isdbBlock(33, threats.filter((name) => name !== 'VPN-Anonymous.VPN'), { srcintf: refs('any') }),
       entry(40),
@@ -362,7 +371,7 @@ test('enables VIP matching once on policy 58 when it is explicitly disabled or d
     const report = await audit(fixture({
       'cmdb/firewall/policy': [
         exception(66, { ...egress, dstaddr: destinations }),
-        block(58, { ...egress, 'match-vip': matchVip, srcaddr: refs('eworx-IP-Blocklist'), 'logtraffic-start': 'enable' }),
+        block(58, { ...egress, 'match-vip': matchVip, srcaddr: refs('Example-IP-Blocklist'), 'logtraffic-start': 'enable' }),
         isdbBlock(57, scanners, egress),
         isdbBlock(59, threats, egress),
         entry(30, { ...egress, dstaddr: destinations }),
@@ -380,7 +389,7 @@ test('positions a missing scanner exception before an existing ISDB deny that wi
     'cmdb/firewall/policy': [
       isdbBlock(57, scanners, { 'match-vip': 'disable' }),
       exception(66),
-      block(58, { srcaddr: refs('eworx-IP-Blocklist') }),
+      block(58, { srcaddr: refs('Example-IP-Blocklist') }),
       isdbBlock(59, threats),
       entry(30),
     ],
@@ -390,19 +399,19 @@ test('positions a missing scanner exception before an existing ISDB deny that wi
   assert.doesNotMatch(report.text, /set internet-service-src-name/);
 });
 
-test('re-enables the wildcard AXIS threat deny once and enables match-vip when needed', async () => {
-  const axes = ['TCP8082-AXIS-CAM', 'TCP8086-AXIS-CAM', 'TCP8087-AXIS-CAM'];
+test('re-enables the wildcard camera threat deny once and enables match-vip when needed', async () => {
+  const cameras = ['TCP8082-CAMERA', 'TCP8086-CAMERA', 'TCP8087-CAMERA'];
   const egress = { dstintf: refs('VL900') };
   for (const matchVip of ['disable', 'enable']) {
     const report = await audit(fixture({
       'cmdb/firewall/policy': [
-        exception(255, { ...egress, dstaddr: refs(...axes) }),
+        exception(255, { ...egress, dstaddr: refs(...cameras) }),
         isdbBlock(129, threats.slice(0, -1), { ...egress, status: 'disable', 'match-vip': matchVip }),
         isdbBlock(128, scanners, egress),
-        block(237, { ...egress, srcaddr: refs('eworx-IP-Blocklist') }),
-        entry(103, { ...egress, dstaddr: refs(...axes), service: refs('HTTP') }),
+        block(237, { ...egress, srcaddr: refs('Example-IP-Blocklist') }),
+        entry(103, { ...egress, dstaddr: refs(...cameras), service: refs('HTTP') }),
       ],
-      'cmdb/firewall/vip': axes.map((name) => ({ name, extintf: 'any' })),
+      'cmdb/firewall/vip': cameras.map((name) => ({ name, extintf: 'any' })),
     }));
     const matching = matchVip === 'disable' ? '        set match-vip enable\n' : '';
     assert.equal(report.text, 'config firewall policy\n    edit 129\n' + matching +
@@ -417,7 +426,7 @@ test('re-enables an explicit VIP deny without adding wildcard VIP matching', asy
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
       exception(66),
-      block(58, { srcaddr: refs('eworx-IP-Blocklist'), dstaddr: refs('web'), status: 'disable', 'match-vip': 'disable' }),
+      block(58, { srcaddr: refs('Example-IP-Blocklist'), dstaddr: refs('web'), status: 'disable', 'match-vip': 'disable' }),
       isdbBlock(57, scanners),
       isdbBlock(59, threats),
       entry(30),
@@ -433,11 +442,11 @@ test('creates a deny before publication when enabling match-vip on a later rule 
       isdbBlock(57, scanners),
       isdbBlock(59, threats),
       entry(30),
-      block(58, { status: 'disable', 'match-vip': 'disable', srcaddr: refs('eworx-IP-Blocklist') }),
+      block(58, { status: 'disable', 'match-vip': 'disable', srcaddr: refs('Example-IP-Blocklist') }),
     ],
   }));
   assert.match(report.title, /1 proposed/);
-  assert.match(report.text, /set srcaddr "eworx-IP-Blocklist"/);
+  assert.match(report.text, /set srcaddr "Example-IP-Blocklist"/);
   assert.match(report.text, /move 1 before 30/);
   assert.doesNotMatch(report.text, /edit 58/);
 });
@@ -485,7 +494,7 @@ test('uses zones at both ends of a VIP path and does not reuse a member-only den
   const portPair = { srcintf: refs('port7'), dstintf: refs('VL100') };
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
-      block(9, { ...portPair, srcaddr: refs('eworx-IP-Blocklist') }), entry(10, portPair),
+      block(9, { ...portPair, srcaddr: refs('Example-IP-Blocklist') }), entry(10, portPair),
     ],
     'cmdb/system/zone': [
       { name: 'INTERNET', interface: refs('port7') }, { name: 'SERVERS', interface: refs('VL100') },
@@ -505,7 +514,7 @@ test('reports unavailable objects and ISDB reads without emitting unknown refere
   }));
   assert.match(report.notes.join(' '), /Required source object unavailable: G_SecurityScanner/);
   assert.match(report.notes.join(' '), /ISDB categories unavailable/);
-  assert.match(report.text, /set srcaddr "eworx-IP-Blocklist"/);
+  assert.match(report.text, /set srcaddr "Example-IP-Blocklist"/);
   assert.doesNotMatch(report.text, /G_SecurityScanner|internet-service-src-name/);
 });
 

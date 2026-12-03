@@ -4,7 +4,6 @@
   const FP = window.FortiPlug;
   const { names, interfaceNames, enabled, covers, includesBuiltin, wanInterfaces,
     wirelessVapRequest, policyInterfaceExclusions, quote, cliList, readConfiguration } = FP.policyAudit;
-  const BLOCKLIST = 'eworx-IP-Blocklist';
   const SSL_VPN_INTERFACE = 'ssl.root';
   const BASELINES = [
     { kind: 'SMB', values: ['SMB'] },
@@ -13,7 +12,6 @@
       'Botnet-C&C.Server', 'Hosting-Bulletproof.Hosting', 'Phishing-Phishing.Server', 'Proxy-Proxy.Server', 'Spam-Spamming.Server',
       'Tor-Exit.Node', 'Tor-Relay.Node', 'Tor-Tor.Node', 'Malicious-Malicious.Server',
     ] },
-    { kind: 'Blocklist', values: [BLOCKLIST] },
   ];
   const serviceKinds = new Set(['SMB', 'Directory']);
 
@@ -73,6 +71,7 @@
       services.set(name.toLowerCase(), name);
     }
     const missingObjects = [];
+    const blocklist = FP.policyAudit.resolveIpBlocklist(addressNames);
     const baselines = BASELINES.map(({ kind, values }) => ({
       kind,
       values: values.flatMap((name) => {
@@ -82,6 +81,8 @@
         return known ? [known] : [];
       }),
     }));
+    baselines.push({ kind: 'Blocklist', values: blocklist.name ? [blocklist.name] : [] });
+    if (!blocklist.name) missingObjects.push(blocklist.issue);
     const requestedServices = new Set(baselines.filter(({ kind }) => serviceKinds.has(kind)).flatMap(({ values }) => values));
     const requestedThreats = new Set(baselines.find(({ kind }) => kind === 'Threats').values);
     const rules = data.policies.map((policy, index) => {
@@ -112,9 +113,9 @@
         }
         if (allServices) values.set('Threats', requestedThreats);
       }
-      if (wideDeny && blockedServices && allServices &&
-        (allDestination || destinationMembers.includes(BLOCKLIST))) {
-        values.set('Blocklist', new Set([BLOCKLIST]));
+      if (blocklist.name && wideDeny && blockedServices && allServices &&
+        (allDestination || destinationMembers.includes(blocklist.name))) {
+        values.set('Blocklist', new Set([blocklist.name]));
       }
       if (wideDeny && dstIsdb && policy['internet-service-negate'] !== 'enable') {
         values.set('Threats', new Set(isdbRefs.filter(Boolean)));
@@ -126,7 +127,7 @@
       const exactBaseline = dstIsdb ? isdbRefs.length > 0 && isdbRefs.every((name) => requestedThreats.has(name)) &&
         !policy['internet-service-custom']?.length && !policy['internet-service-custom-group']?.length :
         allDestination ? service.length > 0 && service.every((name) => requestedServices.has(name)) :
-          destinationMembers.length > 0 && destinationMembers.every((name) => name === BLOCKLIST) && allServices;
+          destinationMembers.length > 0 && destinationMembers.every((name) => name === blocklist.name) && allServices;
       return { id: Number(policy.policyid), index, ingress, egress,
         ingressScope: policyInterfaces(policy.srcintf), egressScope: policyInterfaces(policy.dstintf),
         active: enabled(policy), action: policy.action,

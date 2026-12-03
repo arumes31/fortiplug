@@ -11,6 +11,11 @@
   const covers = (refs, name) => refs.includes('any') || refs.includes(name);
   const overlaps = (refs, name) => name === 'any' ? refs.length > 0 : covers(refs, name);
   const includesBuiltin = (refs, name) => refs.some((ref) => ref.toLowerCase() === name);
+  function resolveIpBlocklist(inventory) {
+    const matches = [...inventory].filter((name) => !/[\x00-\x1f\x7f]/.test(name) && /(?:^|-)IP-Blocklist$/i.test(name));
+    if (matches.length === 1) return { name: matches[0] };
+    return { name: null, issue: matches.length ? 'Multiple IP-Blocklist objects match; review the blocklist manually.' : 'IP-Blocklist' };
+  }
   const isDefaultRoute = (prefix) => /^(0\.0\.0\.0(?:\/0|\/0\.0\.0\.0| 0\.0\.0\.0))$/.test(prefix);
   const excludedInterfaces = ['LB-EXADM', 'SYSLOG-IF', 'LB-SSLVPN-DNS', 'LB-DNS'];
   const wirelessVapRequest = ['wirelessVaps', 'cmdb/wireless-controller/vap', false, {
@@ -103,5 +108,5 @@
   }
 
   FP.policyAudit = { names, interfaceNames, enabled, covers, overlaps, includesBuiltin, wanInterfaces,
-    wirelessVapRequest, policyInterfaceExclusions, quote, cliList, readConfiguration };
+    wirelessVapRequest, policyInterfaceExclusions, quote, cliList, readConfiguration, resolveIpBlocklist };
 })();

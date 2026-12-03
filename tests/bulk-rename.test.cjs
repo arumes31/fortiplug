@@ -29,6 +29,7 @@ const policy = (policyid, options = {}) => ({
 async function dialog(policies, selected = ['1'], options = {}) {
   const root = new Element('root');
   const writes = [];
+  const downloads = [];
   let feature;
   let reloaded = false;
   const storage = options.limit === null ? {} : { policyNameLimit: options.limit ?? 40 };
@@ -46,35 +47,44 @@ async function dialog(policies, selected = ['1'], options = {}) {
         if (options.vipError) throw new Error('VIP read failed');
         return { results: structuredClone(options.vips || []) };
       }
-      return { results: structuredClone(policies) };
+      const fields = request.params?.format?.split('|');
+      const results = fields && options.projectFields
+        ? policies.map((p) => Object.fromEntries(Object.entries(p).filter(([key]) => fields.includes(key))))
+        : policies;
+      return { results: structuredClone(results) };
     },
     request: async (url, request) => {
       writes.push({ url, ...request });
       if (options.save) await options.save(url, request);
     },
     el: (...args) => new Element(...args),
+    copyText: options.copyText,
+    download: (...args) => downloads.push(args),
     toast() {},
     root: () => root,
   };
   const context = vm.createContext({
     window: { FortiPlug: FP }, confirm: () => options.confirm !== false,
-    location: { reload: () => { reloaded = true; } },
+    location: { origin: 'https://firewall.test', reload: () => { reloaded = true; } },
     browser: { storage: { local: {
       get: async () => ({ ...storage }),
       set: async (value) => { Object.assign(storage, value); },
     } } },
   });
-  for (const file of ['src/policy-names.js', 'src/features/bulk-rename.js']) {
+  for (const file of ['src/policy-names.js', 'src/rename-review.js', 'src/features/bulk-rename.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context);
   }
   await feature.run();
   const inputFor = (label) => elements(root, 'input').find((e) => e['aria-label'] === label);
   const infer = inputFor('Infer purpose from address objects');
+  // Existing formatter tests exercise the detailed service/VIP style.
+  const compact = inputFor('Use description-only suffix');
+  if (!options.descriptionStyle) { compact.checked = false; compact.onchange(); }
   if (options.infer !== undefined) { infer.checked = options.infer; infer.onchange(); }
   const buttons = elements(root, 'button');
   const rows = elements(root, 'tbody')[0].children;
   return {
-    root, writes, rows, storage, naming: FP.policyNames,
+    root, writes, rows, storage, downloads, review: FP.renameReview, naming: FP.policyNames,
     software: inputFor('Common software / purpose'), placeholder: inputFor('Default multiple-interface placeholder'),
     sourcePlaceholder: inputFor('Source multiple-interface placeholder'), destinationPlaceholder: inputFor('Destination multiple-interface placeholder'),
     limit: inputFor('Policy name character limit'), reuse: inputFor('Reuse existing descriptions'),
@@ -85,7 +95,7 @@ async function dialog(policies, selected = ['1'], options = {}) {
     names: elements(root, 'input').filter((e) => e['aria-label']?.startsWith('New name for policy ')),
     purposes: elements(root, 'input').filter((e) => e['aria-label']?.startsWith('Software / purpose for policy ')),
     origins: rows.map((row) => row.children[2].children.at(-1)),
-    apply: buttons[1], reset: buttons[0], close: buttons[2],
+    apply: buttons.find((e) => /^Rename \d/.test(e.textContent)), reset: buttons.find((e) => e.textContent === 'Regenerate names'), close: buttons.find((e) => e.textContent === 'Close'),
     reloaded: () => reloaded,
   };
 }
@@ -214,28 +224,28 @@ test('freezes preview controls during requests and saves the exact displayed sho
 const vip = (options = {}) => ({
   name: 'web-vip', type: 'static-nat', portforward: 'enable',
   extip: '203.0.113.10', extport: '443', mappedport: '8443',
-  mappedip: [{ range: '10.0.0.10' }], ...options,
+  mappedip: [{ range: '192.0.2.10' }], ...options,
 });
 
 test('VIP preview contains ports, WAN IP and target with VIP appearing only once', async () => {
   const d = await dialog([policy(1, { dstaddr: refs(['web-vip']) })], ['1'], { vips: [vip()] });
-  const full = 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-10.0.0.10)';
+  const full = 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-192.0.2.10)';
   assert.equal(d.names[0].title, full);
   assert.ok(d.names[0].value.length <= 40);
   assert.equal((d.names[0].title.match(/VIP_/g) || []).length, 1);
   assert.equal(d.apply.disabled, false);
   d.software.value = 'App';
   d.software.oninput();
-  assert.equal(d.names[0].title, 'VL01-WAN_App (VIP_443-8443-203.0.113.10-10.0.0.10)');
+  assert.equal(d.names[0].title, 'VL01-WAN_App (VIP_443-8443-203.0.113.10-192.0.2.10)');
 });
 
 test('virtual servers use realserver ports and addresses, with duplicate mappings removed', async () => {
   const d = await dialog([policy(1, { dstaddr: refs(['web-vip']) })], ['1'], {
     vips: [vip({ type: 'server-load-balance', 'server-type': 'https', realservers: [
-      { ip: '10.0.0.11', port: 8443 }, { ip: '10.0.0.12', port: 9443 }, { ip: '10.0.0.11', port: 8443 },
+      { ip: '192.0.2.11', port: 8443 }, { ip: '192.0.2.12', port: 9443 }, { ip: '192.0.2.11', port: 8443 },
     ] })],
   });
-  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-10.0.0.11, 443-9443-203.0.113.10-10.0.0.12)');
+  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-192.0.2.11, 443-9443-203.0.113.10-192.0.2.12)');
   assert.equal(d.apply.disabled, false);
 });
 
@@ -243,14 +253,14 @@ test('VIP groups resolve their members without looping or repeating VIP markers'
   const d = await dialog([policy(1, { dstaddr: refs(['web-group', 'web-vip']) })], ['1'], {
     vips: [vip()], groups: [{ name: 'web-group', member: refs(['web-vip', 'web-group']) }],
   });
-  assert.equal(d.names[0].title, 'VL01-WAN_web-group+web-vip (VIP_443-8443-203.0.113.10-10.0.0.10)');
+  assert.equal(d.names[0].title, 'VL01-WAN_web-group+web-vip (VIP_443-8443-203.0.113.10-192.0.2.10)');
 });
 
 test('VIP without port forwarding uses ALL ports instead of stale configured ports', async () => {
   const d = await dialog([policy(1, { dstaddr: refs(['web-vip']) })], ['1'], {
     vips: [vip({ portforward: 'disable' })],
   });
-  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_ALL-ALL-203.0.113.10-10.0.0.10)');
+  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_ALL-ALL-203.0.113.10-192.0.2.10)');
 });
 
 test('incomplete VIP mappings require a manual preview correction', async () => {
@@ -312,11 +322,11 @@ test('confirmed collision names stay fixed across partial success and retry', as
 test('interface aliases and VPN groups use friendly names without changing the policy interfaces', async () => {
   const d = await dialog([
     policy(1, { srcintf: refs(['x8']), dstintf: refs(['VL121']) }),
-    policy(2, { srcintf: refs(['VPN_EX-ADMHCI', 'VPN_EX-ADMRO']), dstintf: refs(['VL51']) }),
+    policy(2, { srcintf: refs(['VPN_ADMIN_EAST', 'VPN_ADMIN_WEST']), dstintf: refs(['VL51']) }),
   ], ['1', '2']);
   assert.equal(d.names[0].value, 'WAN-VL121 (TCP80, TCP443)');
   assert.equal(d.names[1].value, 'VPN_ADM-VL51 (TCP80, TCP443)');
-  d.aliases.value = 'x8=INTERNET\nVPN_EX-ADM*=ADMIN\nVPN_EX-ADMRO=READONLY';
+  d.aliases.value = 'x8=INTERNET\nVPN_ADMIN*=ADMIN\nVPN_ADMIN_WEST=READONLY';
   d.aliases.oninput();
   assert.equal(d.names[0].value, 'INTERNET-VL121 (TCP80, TCP443)');
   assert.equal(d.names[1].value, 'VLXX-VL51 (TCP80, TCP443)');
@@ -338,21 +348,21 @@ test('source and destination multiple-interface placeholders can be set separate
 
 test('existing business descriptions are optional and retained per policy with individual overrides', async () => {
   const d = await dialog([
-    policy(1, { name: 'WAN-VL121 (BTA-Farm/LoopBack)' }),
+    policy(1, { name: 'WAN-VL121 (App-Farm/LoopBack)' }),
     policy(2, { name: 'VL01-WAN (HTTPS/DNS)' }),
     policy(3, { name: 'VL01-WAN_ExistingApp (VIP_443-443-example-target)' }),
   ], ['1', '2', '3']);
   assert.deepEqual(d.purposes.map((e) => e.value), ['', '', '']);
   d.reuse.checked = true;
   d.reuse.onchange();
-  assert.equal(d.purposes[0].value, 'BTA-Farm/LoopBack');
+  assert.equal(d.purposes[0].value, 'App-Farm/LoopBack');
   assert.equal(d.purposes[1].value, '');
   assert.equal(d.purposes[2].value, 'ExistingApp');
-  d.purposes[0].value = 'RBI';
+  d.purposes[0].value = 'ERP';
   d.purposes[0].oninput();
   d.software.value = 'Common';
   d.software.oninput();
-  assert.equal(d.purposes[0].value, 'RBI');
+  assert.equal(d.purposes[0].value, 'ERP');
   assert.equal(d.purposes[1].value, 'Common');
   assert.equal(d.purposes[2].value, 'Common');
   d.purposes[0].value = '';
@@ -384,14 +394,14 @@ test('expanded details show sources, ISDB, security profiles and every full VIP 
     'ssl-ssh-profile': 'deep-inspection', 'webfilter-profile': 'site-filter',
     'ips-sensor': 'server-protection', 'application-list': 'block-old-tls',
   })], ['1'], { infer: false, vips: [vip({ type: 'server-load-balance', realservers: [
-    { ip: '10.0.0.11', port: 8443 }, { ip: '10.0.0.12', port: 9443 },
+    { ip: '192.0.2.11', port: 8443 }, { ip: '192.0.2.12', port: 9443 },
   ] })] });
   const text = elements(d.root, 'div').filter((e) => e.className === 'policy-detail').map((e) => e.textContent).join('\n');
-  for (const value of ['G_Whitelist', 'Microsoft-Office365.Published', 'deep-inspection', 'site-filter', 'server-protection', 'block-old-tls', '443-8443-203.0.113.10-10.0.0.11', '443-9443-203.0.113.10-10.0.0.12']) {
+  for (const value of ['G_Whitelist', 'Microsoft-Office365.Published', 'deep-inspection', 'site-filter', 'server-protection', 'block-old-tls', '443-8443-203.0.113.10-192.0.2.11', '443-9443-203.0.113.10-192.0.2.12']) {
     assert.ok(text.includes(value), value);
   }
   assert.ok(d.names[0].value.includes('+1)'));
-  assert.ok(d.names[0].value.includes('10.0.0.11'));
+  assert.ok(d.names[0].value.includes('192.0.2.11'));
   assert.ok(d.names[0].value.length <= 40);
 });
 
@@ -469,24 +479,24 @@ test('long software names are preserved by shortening services first', async () 
   assert.ok(d.names[0].title.includes('S'.repeat(60)));
 });
 
-test('screenshot policies get descriptive names and preserve their configured services and action', async () => {
+test('sample policies get descriptive names and preserve their configured services and action', async () => {
   const d = await dialog([
-    policy(27, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_DanielPC']), dstaddr: refs(['mail.example.com']), service: refs(['ALL']) }),
-    policy(18, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_DL', 'H_TROJA']), dstaddr: refs(['all']), action: 'deny', service: refs(['ALL']) }),
-    policy(57, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_RASPIPIB3_STORJ1']), dstaddr: refs(['all']), service: refs(['ALL']) }),
+    policy(27, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_LabPC01']), dstaddr: refs(['mail.example.com']), service: refs(['ALL']) }),
+    policy(18, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_WS', 'H_NODE2']), dstaddr: refs(['all']), action: 'deny', service: refs(['ALL']) }),
+    policy(57, { name: '', srcintf: refs(['lan']), dstintf: refs(['a']), srcaddr: refs(['H_StorageNode_01']), dstaddr: refs(['all']), service: refs(['ALL']) }),
   ], ['27', '18', '57']);
-  assert.equal(d.names[0].value, 'lan-a_DanielPC-mail (ALL)');
-  assert.equal(d.names[1].value, 'lan-a_DL+TROJA (DENY, ALL)');
-  assert.equal(d.names[2].value, 'lan-a_RASPIPIB3_STORJ1 (ALL)');
+  assert.equal(d.names[0].value, 'lan-a_LabPC01-mail (ALL)');
+  assert.equal(d.names[1].value, 'lan-a_WS+NODE2 (DENY, ALL)');
+  assert.equal(d.names[2].value, 'lan-a_StorageNode_01 (ALL)');
   assert.equal(d.origins[0].textContent, 'Purpose inferred from source and destination');
   assert.equal(d.origins[1].textContent, 'Purpose inferred from source');
   assert.ok(d.origins[0].title.includes('mail.example.com'));
-  d.objectAliases.value = 'H_RASPIPIB3_STORJ1=STORJ1';
+  d.objectAliases.value = 'H_StorageNode_01=Store01';
   d.objectAliases.oninput();
-  assert.equal(d.names[2].value, 'lan-a_STORJ1 (ALL)');
+  assert.equal(d.names[2].value, 'lan-a_Store01 (ALL)');
   d.aliases.value += '\na=OUT';
   d.aliases.oninput();
-  assert.equal(d.names[0].value, 'lan-OUT_DanielPC-mail (ALL)');
+  assert.equal(d.names[0].value, 'lan-OUT_LabPC01-mail (ALL)');
   assert.equal(d.apply.disabled, false);
   await d.apply.onclick();
   assert.equal(d.writes.length, 3);
@@ -627,12 +637,12 @@ test('active ISDB selections are used instead of broad address objects and negat
 
 test('shortening produces at most one literal dot marker across all shortened parts', async () => {
   const d = await dialog([policy(1)]);
-  const mapping = { incoming: '53', mapped: '53', external: '203.0.113.10', target: '192.168.1.192' };
+  const mapping = { incoming: '53', mapped: '53', external: '203.0.113.10', target: '198.51.100.192' };
   for (const limit of [20, 25, 35, 40]) {
-    for (const route of ['lan-lan', 'lan-VPN_DP', 'LongSourceInterface-LongDestinationInterface']) {
-      for (const purpose of ['UDP53_IP192', 'S'.repeat(60), '']) {
+    for (const route of ['lan-lan', 'lan-VPN_LAB', 'LongSourceInterface-LongDestinationInterface']) {
+      for (const purpose of ['UDP53_DNS01', 'S'.repeat(60), '']) {
         for (const suffix of ['', '_ID35']) {
-          const result = d.naming.format({ route, purpose, mappings: [mapping, { ...mapping, target: '192.168.1.193' }, { ...mapping, target: '192.168.1.194' }] }, limit, suffix);
+          const result = d.naming.format({ route, purpose, mappings: [mapping, { ...mapping, target: '198.51.100.193' }, { ...mapping, target: '198.51.100.194' }] }, limit, suffix);
           if (route.length > limit - 16) assert.ok(result.name.startsWith(route), result.name);
           else assert.ok(result.name.length <= limit, result.name);
           assert.ok(!result.name.includes('…'), result.name);
@@ -640,7 +650,7 @@ test('shortening produces at most one literal dot marker across all shortened pa
           const withoutIps = result.name.replace(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g, 'IP');
           assert.ok((withoutIps.match(/\./g) || []).length <= 1, result.name);
           assert.ok(result.name.endsWith(`)${suffix}`), result.name);
-          assert.ok(result.full.includes('203.0.113.10-192.168.1.192'));
+          assert.ok(result.full.includes('203.0.113.10-198.51.100.192'));
         }
       }
     }
@@ -649,34 +659,34 @@ test('shortening produces at most one literal dot marker across all shortened pa
 
 test('VIP shortening prefers complete destination addresses and mapped ports', async () => {
   const d = await dialog([policy(1)]);
-  const mapping = { incoming: '53', mapped: '5353', external: '203.0.113.10', target: '192.168.1.192' };
+  const mapping = { incoming: '53', mapped: '5353', external: '203.0.113.10', target: '198.51.100.192' };
   const roomy = d.naming.format({ route: 'lan-lan', mappings: [mapping] }, 40);
-  assert.equal(roomy.name, 'lan-lan (VIP_192.168.1.192_5353)');
-  const small = d.naming.format({ route: 'lan-VPN_DP', purpose: 'UDP53_IP192', mappings: [mapping, mapping, mapping] }, 40);
-  assert.ok(/^lan-VPN_DP_UDP53_IP192 \(VIP_(?:\._5353|5353|\.), \+2\)$/.test(small.name), small.name);
+  assert.equal(roomy.name, 'lan-lan (VIP_198.51.100.192_5353)');
+  const small = d.naming.format({ route: 'lan-VPN_LAB', purpose: 'UDP53_DNS01', mappings: [mapping, mapping, mapping] }, 40);
+  assert.ok(/^lan-VPN_LAB_UDP53_DNS01 \(VIP_(?:\._5353|5353|\.), \+2\)$/.test(small.name), small.name);
 });
 
 test('compact VIP names use configured target IP aliases and keep full mapping details', async () => {
   const d = await dialog([policy(1, { dstaddr: refs(['web-vip']) })], ['1'], { vips: [vip()] });
-  d.objectAliases.value = '10.0.0.*=Generic\n10.0.0.10=DNS01';
+  d.objectAliases.value = '192.0.2.*=Generic\n192.0.2.10=DNS01';
   d.objectAliases.oninput();
   assert.equal(d.names[0].value, 'VL01-WAN_web-vip (VIP_DNS01_8443)');
-  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-10.0.0.10)');
+  assert.equal(d.names[0].title, 'VL01-WAN_web-vip (VIP_443-8443-203.0.113.10-192.0.2.10)');
   assert.equal(d.apply.disabled, false);
 });
 
 test('inferred network labels do not repeat interface names or create multiple shortening groups', async () => {
   const d = await dialog([
-    policy(113, { srcintf: refs(['lan']), dstintf: refs(['VLAN_VMs']), srcaddr: refs(['LAN_Walding']), dstaddr: refs(['LAN_VMs']), service: refs(['ALL']) }),
-    policy(50, { srcintf: refs(['lan']), dstintf: refs(['VLAN_VMs-DMZ']), srcaddr: refs(['LAN_Walding']), dstaddr: refs(['LAN_VMs_DMZ']), service: refs(['ALL']) }),
+    policy(113, { srcintf: refs(['lan']), dstintf: refs(['VLAN_VMs']), srcaddr: refs(['LAN_BranchA']), dstaddr: refs(['LAN_VMs']), service: refs(['ALL']) }),
+    policy(50, { srcintf: refs(['lan']), dstintf: refs(['VLAN_VMs-DMZ']), srcaddr: refs(['LAN_BranchA']), dstaddr: refs(['LAN_VMs_DMZ']), service: refs(['ALL']) }),
   ], ['113', '50']);
-  assert.equal(d.names[0].value, 'lan-VLAN_VMs_LAN_Walding (ALL)');
-  assert.equal(d.names[1].value, 'lan-VLAN_VMs-DMZ_LAN_Walding (ALL)');
-  assert.deepEqual(d.purposes.map((input) => input.value), ['LAN_Walding', 'LAN_Walding']);
+  assert.equal(d.names[0].value, 'lan-VLAN_VMs_LAN_BranchA (ALL)');
+  assert.equal(d.names[1].value, 'lan-VLAN_VMs-DMZ_LAN_BranchA (ALL)');
+  assert.deepEqual(d.purposes.map((input) => input.value), ['LAN_BranchA', 'LAN_BranchA']);
   assert.ok(d.origins.every((origin) => origin.textContent === 'Purpose inferred from source'));
-  d.purposes[0].value = 'LAN_Walding-LAN_VMs';
+  d.purposes[0].value = 'LAN_BranchA-LAN_VMs';
   d.purposes[0].oninput();
-  assert.equal(d.purposes[0].value, 'LAN_Walding-LAN_VMs');
+  assert.equal(d.purposes[0].value, 'LAN_BranchA-LAN_VMs');
 });
 
 test('generated interface pairs stay complete under every limit while manual edits can replace them', async () => {
@@ -796,6 +806,230 @@ test('hidden prospective names do not create conflicts and select-none and regen
   d.unnamedOnly.checked = false;
   d.unnamedOnly.onchange();
   assert.equal(d.names[1].value, 'VL01-WAN (TCP80, TCP443)');
+});
+
+test('default suffix preserves intent and uses distinguishing objects or services on the same route', async () => {
+  const rows = [
+    policy(298, { name: 'LANtoPortalManager', dstintf: refs(['VLAN114']) }),
+    policy(593, { name: 'LAN-LAB (ERP)', dstaddr: refs(['Time-App_10']) }),
+    policy(205, { name: '', srcaddr: refs(['LAN_Internal']), dstaddr: refs(['Time-App_10']), service: refs(['FTP']) }),
+    policy(210, { name: '', dstaddr: refs(['SITE_North', 'H_BranchMail']) }),
+    policy(223, { name: '', dstaddr: refs(['SITE_North', 'H_BranchDC']) }),
+    policy(7, { name: '', srcaddr: refs(['all']), dstaddr: refs(['all']), service: refs(['ALL']) }),
+  ];
+  const d = await dialog(rows, rows.map((p) => String(p.policyid)), { descriptionStyle: true, limit: 35 });
+  assert.deepEqual(d.names.map((n) => n.value), ['VL1-VLAN114_PortalManager', 'VL1-WAN_ERP', 'VL1-WAN_Time-App_10', 'VL1-WAN_BranchMail', 'VL1-WAN_BranchDC', 'VL1-WAN_ALL']);
+  assert.equal(d.apply.disabled, false);
+  for (const i of [1, 2]) { d.purposes[i].value = 'Same'; d.purposes[i].oninput(); }
+  assert.match(d.rows[1].children.at(-1).textContent, /already used/);
+  d.purposes[2].value = 'LongTarget'.repeat(4);
+  d.purposes[2].oninput();
+  assert.equal(d.names[2].value, 'VL1-WAN_' + 'LongTarget'.repeat(4));
+  assert.equal(d.apply.disabled, true);
+});
+
+function csvActions(d) {
+  const button = (label) => elements(d.root, 'button').find((b) => b.textContent === label);
+  const file = elements(d.root, 'input').find((e) => e.type === 'file');
+  const exportRows = () => {
+    button('Export visible policies').onclick();
+    return d.review.readCsv(d.downloads.at(-1)[1], ['policy_id']);
+  };
+  const load = async (rows) => {
+    file.files = [{ text: async () => d.review.toCsv(Object.keys(rows[0]), rows) }];
+    await file.onchange();
+  };
+  return { button, exportRows, load, status: elements(d.root, 'p').find((e) => e.role === 'status') };
+}
+
+test('all/all/ALL uses the numeric VLAN label only for a broad accept rule', async () => {
+  const broad = { name: '', srcintf: refs(['VL090']), dstintf: refs(['VL100']), srcaddr: refs(['all']), dstaddr: refs(['all']), service: refs(['ALL']), schedule: 'always' };
+  const cases = [{}, { 'service-negate': 'enable' }, { 'srcaddr-negate': 'enable' }, { 'dstaddr-negate': 'enable' },
+    { 'internet-service': 'enable' }, { 'internet-service-src': 'enable' }, { srcaddr: [] },
+    { schedule: 'Workhours' }, { action: 'deny' }, { 'src-vendor-mac': refs(['Example']) }];
+  const d = await dialog(cases.map((extra, i) => policy(309 + i, { ...broad, ...extra })), ['309'], { descriptionStyle: true, projectFields: true });
+  assert.equal(d.names[0].value, 'VL90-VL100_ALL');
+  assert.ok(d.names.slice(1).every((input) => !input.value.endsWith('_ALL')));
+  const csv = csvActions(d);
+  const [record] = csv.exportRows();
+  assert.equal(record.srcintf, 'VL090');
+  assert.equal(record.interface_pair, 'VL90-VL100');
+  await d.apply.onclick();
+  assert.deepEqual(Object.entries(d.writes[0].body), [['name', 'VL90-VL100_ALL']]);
+  d.reset.onclick();
+  d.aliases.value += '\nVL090=LAB';
+  d.aliases.oninput();
+  assert.equal(d.names[0].value, 'LAB-VL100_ALL');
+});
+
+test('user groups, active posture tags and management services inform the name and CSV', async () => {
+  const group = 'CN=Access-Support_1stLVL,OU=Security,DC=example';
+  const base = { name: '', srcintf: refs(['VL101']), dstintf: refs(['MGMT']), srcaddr: refs(['LAN_TestClients']), dstaddr: refs(['all']), service: refs(['TCP9443', 'TCP9422', 'PING']) };
+  const rows = [
+    policy(924, { ...base, 'fsso-groups': refs([group]), 'ztna-status': 'enable', 'ztna-ems-tag': refs(['EndpointHealthy', 'DiskEncrypted']), 'ztna-ems-tag-secondary': refs(['DeviceManaged']) }),
+    policy(893, { ...base, dstintf: refs(['VL100']), 'ztna-ems-tag': refs(['Access-Support_1stLvL', 'Access-Support_2ndLvL']) }),
+    policy(3, { ...base, service: refs(['ALL']), 'ztna-ems-tag-secondary': refs(['External']), 'ztna-ems-tag-negate': 'enable' }),
+    policy(4, { ...base, service: refs(['ALL']), 'ztna-status': 'disable', 'ztna-ems-tag': refs(['Stale']) }),
+    policy(5, { ...base, users: refs(['Alice']), 'ztna-ems-tag': refs(['Managed']) }),
+    policy(6, { ...base, users: refs(['Alice']), 'ztna-ems-tag': refs(['Guest']) }),
+    policy(7, { ...base, name: 'VL101-MGMT_Admin-Helpdesk', groups: refs(['Helpdesk']) }),
+  ];
+  const d = await dialog(rows, ['924'], { descriptionStyle: true, projectFields: true, limit: 35 });
+  assert.equal(d.names[0].value, 'VL101-MGMT_ADM-MGMT-Support-L1');
+  assert.equal(d.apply.disabled, false);
+  assert.equal(d.names[1].value, 'VL101-VL100_ADM-MGMT-ZTNA-L1+L2');
+  assert.match(d.names[2].value, /_ZTNA-NOT-External$/);
+  assert.doesNotMatch(d.names[3].value, /ZTNA|Stale/);
+  assert.match(d.names[4].value, /Alice-ZTNA-Managed$/);
+  assert.match(d.names[5].value, /Alice-ZTNA-Guest$/);
+  assert.equal(d.names[6].value, rows[6].name);
+  const csv = csvActions(d).exportRows();
+  assert.equal(csv[0]['fsso-groups'], group);
+  assert.equal(csv[0]['ztna-ems-tag-secondary'], 'DeviceManaged');
+  assert.equal(csv[2]['ztna-ems-tag-negate'], 'enable');
+  assert.equal(csv[3]['ztna-status'], 'disable');
+  assert.ok(elements(d.rows[0], 'div').some((e) => e.textContent?.includes(group)));
+});
+
+test('CSV proposals detect access changes across dialogs and before a confirmed save', async () => {
+  const policies = [policy(1, { name: '', groups: refs(['Support']) })];
+  const options = { descriptionStyle: true, projectFields: true };
+  const first = await dialog(policies, ['1'], options);
+  const [exported] = csvActions(first).exportRows();
+  policies[0]['ztna-ems-tag'] = refs(['Managed']);
+  const reopened = await dialog(policies, [], options);
+  const csv = csvActions(reopened);
+  await csv.load([exported]);
+  assert.match(csv.status.textContent, /restrictions have changed/);
+  const [fresh] = csv.exportRows();
+  await csv.load([{ ...fresh, decision: 'rename', proposed_description: 'Support' }]);
+  policies[0].groups = refs(['Admins']);
+  await reopened.apply.onclick();
+  assert.equal(reopened.writes.length, 0);
+  assert.match(reopened.rows[0].children.at(-1).textContent, /changed since import/);
+});
+
+test('ssl.root uses the fixed sslvpn label in both directions, CSV review and the copied prompt', async () => {
+  let prompt;
+  const d = await dialog([
+    policy(1, { srcintf: refs(['ssl.root']), dstintf: refs(['x8']), name: 'ssl.root-WAN_Helpdesk' }),
+    policy(2, { dstintf: refs(['ssl.root']), name: 'Monitoring' }),
+    policy(3, { dstintf: refs(['ssl.customer']), name: 'Other' }),
+  ], ['1', '2'], { descriptionStyle: true, copyText: async (text) => { prompt = text; return true; } });
+  assert.equal(d.names[0].value, 'sslvpn-WAN_Helpdesk');
+  d.aliases.value += '\nssl.*=Tunnel\nssl.root=Custom';
+  d.aliases.oninput();
+  assert.equal(d.names[0].value, 'sslvpn-WAN_Helpdesk');
+  assert.equal(d.names[1].value, 'VL1-sslvpn_Monitoring');
+  assert.equal(d.names[2].value, 'VL1-Tunnel_Other');
+  const csv = csvActions(d);
+  const records = csv.exportRows();
+  assert.equal(records[0].srcintf, 'ssl.root');
+  assert.equal(records[0].interface_pair, 'sslvpn-WAN');
+  await csv.load([{ ...records[0], decision: 'rename', proposed_description: 'Support' }]);
+  assert.equal(d.names[0].value, 'sslvpn-WAN_Support');
+  await csv.button('Copy LLM prompt').onclick();
+  assert.match(prompt, /ssl\.root is always named sslvpn/);
+  assert.match(prompt, /TCP9422 or TCP9443, use ADM-MGMT/);
+  assert.match(prompt, /all sources, all destinations and service ALL uses ALL/);
+  assert.match(prompt, /fsso-groups and active ZTNA tags/);
+  const detailed = await dialog([policy(1, { dstintf: refs(['ssl.root']) })]);
+  assert.equal(detailed.names[0].value, 'VL01-sslvpn (TCP80, TCP443)');
+});
+
+test('copied review instructions distinguish route peers using generic examples and the selected name budget', async () => {
+  let prompt;
+  const d = await dialog([policy(99, {
+    name: 'PrivatePolicyFixture', srcintf: refs(['PrivateInterfaceFixture']),
+    dstaddr: refs(['PrivateDestinationFixture']), groups: refs(['PrivateGroupFixture']),
+  })], [], { descriptionStyle: true, limit: 32, copyText: async (text) => { prompt = text; return true; } });
+  await csvActions(d).button('Copy LLM prompt').onclick();
+  assert.doesNotMatch(prompt, /Private\w+Fixture/);
+  assert.ok(prompt.startsWith('Create a downloadable file named fortiplug-rename-reviewed.csv.'));
+  assert.match(prompt, /exactly one record per input policy/);
+  assert.match(prompt, /escape each literal double quote by doubling it/);
+  assert.match(prompt, /even when every policy needs review/);
+  assert.ok(prompt.endsWith('Deliver the actual file as an attachment or a working download link to fortiplug-rename-reviewed.csv.'));
+  assert.match(prompt, /32 characters for the complete name/);
+  assert.match(prompt, /"<interface> address" on its corresponding side/);
+  assert.match(prompt, /LAN-DMZ_ALL in one direction and DMZ-LAN_ALL in reverse/);
+  assert.match(prompt, /shared VLAN prefix alone is insufficient/);
+  assert.match(prompt, /use the complete configured hostname when it fits after the interface pair and underscore/);
+  assert.match(prompt, /drop the optional source first/);
+  for (const example of ['File01-SMB', 'Monitor-PING', 'DC01+DC02-NTP', 'SSH alone does not establish SFTP', 'both recognizable domain labels', 'BranchVPN-ALL']) {
+    assert.ok(prompt.includes(example), example);
+  }
+  for (const rule of ['different destinations', 'different sources', 'different services', 'Deny-', "other policy's current name", 'use review']) {
+    assert.ok(prompt.includes(rule), rule);
+  }
+});
+
+test('visible CSV round trip stages reordered proposals and reports confirmed saves and failures across filters', async () => {
+  const policies = [
+    policy(1, { uuid: 'first', name: '', dstaddr: refs(['Target, "A"', '=Target']), comments: 'internal' }),
+    policy(2, { uuid: 'second', name: '' }), policy(3, { name: 'Hidden' }),
+  ];
+  const d = await dialog(policies, ['1', '3'], { descriptionStyle: true, save: async (url) => {
+    if (url.endsWith('/2')) throw new Error('Permission denied');
+  } });
+  const csv = csvActions(d);
+  d.unnamedOnly.checked = true;
+  d.unnamedOnly.onchange();
+  const data = csv.exportRows();
+  assert.equal(data.map((r) => r.policy_id).join(','), '1,2');
+  assert.equal(data[0].destinations, 'Target, "A"\n=Target');
+  assert.equal(data[0].comments, undefined);
+  assert.equal(data[0].firewall, 'https://firewall.test');
+  data.reverse();
+  for (const r of data) {
+    r.decision = 'rename'; r.proposed_description = 'Reviewed' + r.policy_id;
+    r.preview_name = 'untrusted full name'; r.interface_pair = 'Wrong-WAN';
+  }
+  await csv.load(data);
+  assert.equal(d.writes.length, 0);
+  assert.deepEqual(d.names.slice(0, 2).map((n) => n.value), ['VL1-WAN_Reviewed1', 'VL1-WAN_Reviewed2']);
+  await d.apply.onclick();
+  assert.equal(d.writes.length, 2);
+  assert.equal(d.rows[0].hidden, true);
+  csv.button('Export rename report').onclick();
+  const report = d.review.readCsv(d.downloads.at(-1)[1], ['old_name', 'final_name', 'outcome']);
+  assert.equal(report.length, 2);
+  assert.equal(report[0].final_name, 'VL1-WAN_Reviewed1');
+  assert.equal(report[0].outcome, 'renamed');
+  assert.equal(report[1].final_name, '');
+  assert.equal(report[1].error, 'Permission denied');
+});
+
+test('CSV rejects mixed scopes, duplicate IDs and stale snapshots before staging any rows', async () => {
+  const policies = [policy(1), policy(2)];
+  const d = await dialog(policies, [], { descriptionStyle: true });
+  const csv = csvActions(d);
+  const records = csv.exportRows();
+  const first = { ...records[0], decision: 'rename', proposed_description: 'Allowed' };
+  for (const wrong of [{ firewall: 'other' }, { vdom: 'other' }, { table: 'other' }, { uuid: 'other' }, { current_name: 'stale' }, { policy_id: '1' }, { policy_id: '123' }, { decision: 'write' }]) {
+    await csv.load([first, { ...records[1], ...wrong }]);
+    assert.match(csv.status.textContent, /CSV row/);
+    assert.equal(d.rows[0].children[0].children[0].checked, false);
+  }
+  await csv.load([first, { ...records[1], decision: 'keep' }]);
+  policies[0].name = 'Externally changed';
+  await d.apply.onclick();
+  assert.equal(d.writes.length, 0);
+  assert.match(d.rows[0].children.at(-1).textContent, /changed since import/);
+  await csv.load([first]);
+  assert.match(csv.status.textContent, /policy has changed/);
+});
+
+test('review CSV round trips literal cells, quotes, embedded line breaks and spreadsheet formulas', async () => {
+  const d = await dialog([policy(1)], [], { descriptionStyle: true });
+  for (const value of ['=SUM(A1)', "'=literal", '@name', '\tvalue', 'ä,"x"\r\ny', '', "'plain"]) {
+    const text = d.review.toCsv(['value', 'other'], [{ value, other: '' }]);
+    assert.equal(d.review.readCsv(text, ['value'])[0].value, value);
+    if (value.startsWith('=')) assert.ok(text.includes('"\'=SUM(A1)"'));
+  }
+  for (const bad of ['value,value\na,b', 'value,other\na', 'value\n"unclosed', 'value\n"text"junk']) {
+    assert.throws(() => d.review.readCsv(bad, ['value']));
+  }
 });
 
 if (process.env.FORTIPLUG_POLICY_SAMPLE) {

@@ -59,15 +59,15 @@ function setup(responses, { vendorData = '', active = true } = {}) {
 test('joins ARP, active devices and FortiSwitch ports by normalized MAC while retaining empty link-up ports', async () => {
   const ui = setup({
     'network/arp': [
-      { ip_address: '192.0.2.24', mac_address: '00-00-0C-12-34-56', interface: 'office-vlan' },
+      { ip_address: '192.0.2.24', mac_address: '00-00-5E-00-53-01', interface: 'office-vlan' },
       { ip: '192.0.2.25', mac: '02:aa:bb:00:00:01', interface: 'port3' },
       { ip: '192.0.2.26', mac: '00:00:00:00:00:00', interface: 'wan1' },
     ],
     'user/device/query': [
-      { hostname: 'Printer', mac: '0000.0c12.3456', ipv4_address: '192.0.2.24', is_online: true },
-      { hostname: 'Offline', mac: '00:00:0c:12:34:57', is_online: false },
+      { hostname: 'Printer', mac: '0000.5e00.5301', ipv4_address: '192.0.2.24', is_online: true },
+      { hostname: 'Offline', mac: '00:00:5e:00:53:02', is_online: false },
     ],
-    'switch-controller/detected-device': [{ switch_id: 'SW01', port_name: 'port8', mac: '00:00:0c:12:34:56' }],
+    'switch-controller/detected-device': [{ switch_id: 'SW01', port_name: 'port8', mac: '00:00:5e:00:53:01' }],
     'switch-controller/managed-switch': (params) => {
       assert.equal(params.port_stats, true);
       return { status: 'success', results: [{
@@ -79,10 +79,10 @@ test('joins ARP, active devices and FortiSwitch ports by normalized MAC while re
     'system/interface/select': {
       port3: { id: 'port3', link: true }, wan1: { id: 'wan1', link: true }, port4: { id: 'port4', link: false },
     },
-  }, { vendorData: '00000C     (base 16)\t\tCisco Systems, Inc\r\n' });
+  }, { vendorData: '00005E     (base 16)\t\tExample Devices, Inc\r\n' });
   await ui.feature.run();
   assert.equal(ui.rows().length, 4);
-  assert.ok(ui.rows().includes('Office switch (SW01) / port8 | office-vlan | Printer | 192.0.2.24 | 00:00:0c:12:34:56 | Cisco Systems, Inc | ARP, Device inventory, FortiSwitch'));
+  assert.ok(ui.rows().includes('Office switch (SW01) / port8 | office-vlan | Printer | 192.0.2.24 | 00:00:5e:00:53:01 | Example Devices, Inc | ARP, Device inventory, FortiSwitch'));
   assert.ok(ui.rows().some((row) => row.includes('port9') && row.endsWith('Link up')));
   assert.ok(ui.rows().some((row) => row.includes('wan1') && row.endsWith('Link up')));
   assert.ok(ui.rows().some((row) => row.includes('port3') && row.includes('Locally administered')));
@@ -93,7 +93,7 @@ test('joins ARP, active devices and FortiSwitch ports by normalized MAC while re
   assert.equal(ui.downloads[0].options.referrerPolicy, 'no-referrer');
   assert.equal(ui.downloads[0].options.body, undefined);
   const input = ui.get('input');
-  input.value = '00-00-0c-12-34-56 Cisco';
+  input.value = '00-00-5e-00-53-01 Example Devices';
   input.oninput();
   assert.equal(ui.rows().length, 1);
 });
@@ -103,7 +103,7 @@ test('shows partial data when ARP is unavailable and continues paginating device
     'network/arp': new Error('Forbidden'),
     'user/device/query': ({ start }) => ({
       status: 'success', start: start || 0, total: 2,
-      results: [{ hostname: start ? 'Second' : 'First', mac: start ? '00:00:0c:12:34:58' : '00:00:0c:12:34:56',
+      results: [{ hostname: start ? 'Second' : 'First', mac: start ? '00:00:5e:00:53:03' : '00:00:5e:00:53:01',
         hardware_vendor: 'Vendor from FortiGate', detected_interface: 'lan', is_online: true }],
     }),
   });
@@ -118,7 +118,7 @@ test('shows partial data when ARP is unavailable and continues paginating device
 test('falls back to the older inventory endpoint and keeps rows available if IEEE is unreachable', async () => {
   const ui = setup({
     'user/device/query': new Error('Not available'),
-    'user/detected-device': [{ mac: '00:00:0c:12:34:56', hostname: 'Printer', detected_interface: 'lan' }],
+    'user/detected-device': [{ mac: '00:00:5e:00:53:01', hostname: 'Printer', detected_interface: 'lan' }],
   });
   await ui.feature.run();
   assert.ok(ui.reads.includes('user/detected-device'));
@@ -129,21 +129,21 @@ test('falls back to the older inventory endpoint and keeps rows available if IEE
 test('downloads the visible device rows as CSV with escaped fields and formula-like text', async () => {
   const ui = setup({
     'user/device/query': [
-      { mac: '00:00:0c:12:34:56', hostname: '=SUM(1,2)', hardware_vendor: 'Müller "Network", Inc.' },
-      { mac: '00:00:0c:12:34:58', hostname: 'Printer', hardware_vendor: 'Example' },
+      { mac: '00:00:5e:00:53:01', hostname: '=SUM(1,2)', hardware_vendor: 'Démø "Network", Inc.' },
+      { mac: '00:00:5e:00:53:03', hostname: 'Printer', hardware_vendor: 'Example' },
     ],
   });
   await ui.feature.run();
   const download = ui.nodes().find((node) => node.tag === 'button' && node.textContent === 'Download CSV');
   const input = ui.get('input');
-  input.value = 'Müller';
+  input.value = 'Démø';
   input.oninput();
   download.onclick();
   assert.deepEqual(ui.exports, [{
     filename: 'fortiplug-connected-devices.csv',
     type: 'text/csv;charset=utf-8',
     text: '\uFEFF"Port","FortiGate interface","Device","IP addresses","MAC address","Vendor","Seen via"\r\n' +
-      `"","","'=SUM(1,2)","","00:00:0c:12:34:56","Müller ""Network"", Inc.","Device inventory"\r\n`,
+      `"","","'=SUM(1,2)","","00:00:5e:00:53:01","Démø ""Network"", Inc.","Device inventory"\r\n`,
   }]);
 
   input.value = 'no match';
