@@ -77,6 +77,12 @@ async function audit(config = fixture(), version) {
   return { ...modal, calls };
 }
 
+test('prefers the configured eworx-IP-Blocklist when another blocklist is present', async () => {
+  const report = await audit(fixture({ 'cmdb/firewall/addrgrp': refs('eworx-IP-Blocklist') }));
+  assert.match(report.text, /set srcaddr "eworx-IP-Blocklist"/);
+  assert.doesNotMatch(report.text, /set srcaddr "Example-IP-Blocklist"/);
+});
+
 test('requires a unique configured IP blocklist before creating an inbound blocklist rule', async () => {
   const feeds = ['IP-Blocklist', 'Lab-IP-Blocklist'].map((name) => ({ name, type: 'address' }));
   const report = await audit(fixture({ 'cmdb/system/external-resource': feeds }));

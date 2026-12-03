@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="172" viewBox="0 0 600 172" role="img" aria-labelledby="title desc">
+  <title id="title">How FortiPlug builds a policy name</title>
+  <desc id="desc">The incoming interface LAN, outgoing interface WAN and purpose DNS form the name LAN-WAN_DNS.</desc>
+  <rect x="1" y="1" width="598" height="170" rx="12" fill="#19242c" stroke="#516474"/>
+  <g font-family="system-ui, sans-serif" font-size="16" fill="#bdccd6">
+    <text x="24" y="37">Incoming</text>
+    <text x="218" y="37">Outgoing</text>
+    <text x="412" y="37">Purpose</text>
+  </g>
+  <g font-family="monospace" font-size="27" fill="#fff">
+    <text x="24" y="74">LAN</text>
+    <text x="218" y="74">WAN</text>
+    <text x="412" y="74">DNS</text>
+  </g>
+  <path d="M24 96H576" stroke="#516474"/>
+  <rect x="24" y="119" width="4" height="29" rx="2" fill="#ff6379"/>
+  <text x="41" y="141" fill="#bdccd6" font-family="system-ui, sans-serif" font-size="17">Preview</text>
+  <text x="146" y="144" fill="#fff" font-family="monospace" font-size="29" font-weight="bold">LAN-WAN_DNS</text>
+</svg>

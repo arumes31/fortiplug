@@ -1,59 +1,49 @@
-<div align="center">
-
-<img src="icons/fortiplug.svg" width="96" alt="FortiPlug logo">
-
 # FortiPlug
 
-**Power-user features for the FortiGate web GUI — as a Firefox extension.**
+[![Tests](https://github.com/arumes31/fortiplug/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arumes31/fortiplug/actions/workflows/test.yml) [![Firefox extension checks](https://github.com/arumes31/fortiplug/actions/workflows/firefox-extension.yml/badge.svg?branch=main)](https://github.com/arumes31/fortiplug/actions/workflows/firefox-extension.yml)
 
-Copy the CLI config of filtered policies, copy & paste any policy, bulk-edit interfaces.
+FortiPlug adds policy tools to the FortiGate web GUI in Firefox. Copy the policies in a filtered view as FortiOS CLI, find missing WAN protections, or preview a batch of interface and name changes. It uses your signed-in FortiGate session.
 
-![Firefox](https://img.shields.io/badge/Firefox-115%2B-FF7139?logo=firefoxbrowser&logoColor=white)
-![Manifest](https://img.shields.io/badge/Manifest-V2-informational)
-![FortiOS](https://img.shields.io/badge/FortiOS-7.6-c8102e)
-![No build step](https://img.shields.io/badge/build-none-success)
-![Dependencies](https://img.shields.io/badge/dependencies-0-success)
+![Bulk rename combines incoming LAN, outgoing WAN and purpose DNS into LAN-WAN_DNS.](docs/policy-name.svg)
 
-[Features](#-features) · [Installation](#-installation) · [How to use](#-how-to-use) · [Configuration](#%EF%B8%8F-configuration) · [Troubleshooting](#-troubleshooting) · [Development](#-development)
+[Quick start](#quick-start) · [Policy tools](#policy-tools) · [Security checks and permissions](#security-checks-and-permissions) · [Troubleshooting](#troubleshooting)
 
-</div>
+## Quick start
 
----
+1. Download or clone this repository. Open `about:debugging#/runtime/this-firefox` in Firefox 115 or later.
+2. Choose **Load Temporary Add-on…** and select the repository’s `manifest.json`. Reload your signed-in FortiGate tab.
+3. Open **Policy & Objects → Firewall Policy** and filter to a policy you recognize. Choose **FortiPlug → Copy config of filtered policies** (`Alt+Shift+C`).
+4. The dialog shows a `config firewall policy` block for the filtered rows in GUI order. You can copy or download it. This action reads the policy configuration.
 
-## ✨ Features
+Firefox removes temporary add-ons on restart. After updating a temporary installation, click **Reload** in `about:debugging` and reload the FortiGate tab. For routine use, [install a signed copy](#install-a-signed-copy).
 
-| Feature | What it does | Where |
-|---|---|---|
-| 📋 **Copy filtered policies** | Copies the CLI config (`config firewall policy … end`) of every policy currently shown in the list — after search and filters — in GUI order. | FortiPlug button · `Alt+Shift+C` |
-| 📑 **Copy / paste any policy** | Copy a policy and paste it above or below another one — also for policies with **multiple interfaces**, where the GUI's own paste is disabled. | Right-click a policy |
-| 🔀 **Bulk edit interfaces** | Replace, add or remove **multiple** source / destination interfaces on many policies at once, with a live old → new preview. | FortiPlug button · right-click · `Alt+Shift+I` |
-| ✏️ **Bulk rename policies** | Preview `Source-Destination_Description` names, exchange proposals by CSV, and download the results of confirmed renames. | FortiPlug button · right-click |
-| 🛡️ **Check inbound VIP policies** | Audit the current VDOM for the approved scanner exception and inbound block rules. Copy or download CLI for missing coverage and incorrect order. | FortiPlug button · toolbar popup |
-| 🛡️ **Check Outbound Policies** | Audit internal-to-WAN denies for SMB, directory services, threat ISDB destinations and the configured IP blocklist. Copy or download CLI for gaps. | FortiPlug button · toolbar popup |
-| 🛡️ **DoS Policy Check** | Audit WAN DoS thresholds, logging, and quarantine, and generate ordered FortiOS CLI. | FortiPlug button · toolbar popup |
-| **Connected device lookup** | View link-up ports, detected devices, ARP entries, and MAC vendors. | FortiPlug button · toolbar popup |
-| 🩺 **Diagnose** | Shows what FortiPlug detects on the page (columns, IDs, selection, last right-click). | FortiPlug button |
+## Policy tools
 
-All changes go through the FortiGate REST API using **your existing GUI session** — no API token, no stored credentials.
+| Task | Open in FortiPlug | Result |
+| --- | --- | --- |
+| Review or export policies | [Copy filtered policies](#copy-filtered-policies) | Clipboard or downloadable CLI in display order |
+| Duplicate a rule | [Copy / paste any policy](#copy--paste-any-policy) | Copy placed above or below a target, initially disabled |
+| Update several rules | [Bulk edit interfaces](#bulk-edit-interfaces) or [Bulk rename policies](#bulk-rename-policies) | Editable preview and per-policy results |
+| Review naming offline | [Review descriptions by CSV](#review-descriptions-by-csv) | Export visible rows, import proposals, download a rename report |
+| Audit Internet-facing rules | [Inbound VIP](#check-inbound-vip-policies), [outbound](#check-outbound-policies) or [DoS](#dos-policy-check) check | Findings and ordered CLI to review and apply in the audited VDOM |
+| Identify a connected device | [Connected device lookup](#connected-device-lookup) | Search ports, devices, MAC addresses and vendors, then export the displayed rows |
+| Identify a GUI row | [Policy ID column](#policy-id-column) or **Diagnose** | See the policy ID or inspect what FortiPlug detected |
 
----
+## Security checks and permissions
 
-## 📦 Installation
+| GitHub check | What it verifies |
+| --- | --- |
+| [Mozilla add-on lint](.github/workflows/firefox-extension.yml) | Runs Mozilla’s `web-ext lint` on the manifest, popup, icons and runtime scripts for pull requests and pushes to `main`. Validation errors fail the job. |
+| [Permission regression test](tests/manifest-permissions.test.cjs) | Flags changes to the declared API and host permission lists so reviewers can assess new access. Runs in the [test workflow](.github/workflows/test.yml). |
+| [User-interaction tests](tests/event-provenance.test.cjs) | Exercise how the extension handles synthetic page events and trusted user interaction. |
 
-### Option A — Temporary (quickest, for testing)
+**What Firefox grants.** FortiPlug declares `<all_urls>` because administrators choose the FortiGate hostname, IP address and port. It detects the FortiGate GUI before enabling its tools. `clipboardWrite` supports copying CLI, and `storage` supports features such as copying a policy across page reloads. Firewall requests use the active GUI session and its permissions.
 
-1. Download or clone this repository:
-   ```sh
-   git clone https://github.com/arumes31/fortiplug.git
-   ```
-2. In Firefox, open **`about:debugging#/runtime/this-firefox`**.
-3. Click **Load Temporary Add-on…** and select **`manifest.json`** in the cloned folder.
-4. Open (or reload) your FortiGate GUI.
+**What leaves the browser.** Device lookup can download the public IEEE vendor registry and match MAC prefixes locally. CSV review is an explicit export. Inspect the exported policy fields before sharing a file with an external reviewer or LLM.
 
-> [!NOTE]
-> Temporary add-ons are removed when Firefox restarts. To update after a `git pull`, click **Reload** next to FortiPlug on the same page, then reload the FortiGate tab.
+## Installation options
 
-### Option B — Permanent (signed, recommended)
+### Install a signed copy
 
 Firefox release only installs signed extensions. Signing as *unlisted* is free and the extension is **not** published on the store.
 
@@ -68,7 +58,7 @@ Firefox release only installs signed extensions. Signing as *unlisted* is free a
 3. The signed `.xpi` is written to `web-ext-artifacts/`.
 4. In Firefox, open **`about:addons`** → ⚙️ gear icon → **Install Add-on From File…** → select the `.xpi`.
 
-### Option C — Permanent, unsigned (Developer Edition / Nightly / ESR only)
+### Test an unsigned package
 
 1. Open **`about:config`**, set **`xpinstall.signatures.required`** to **`false`**.
 2. Package the folder as an `.xpi` (a zip with `manifest.json` at the root):
@@ -78,20 +68,14 @@ Firefox release only installs signed extensions. Signing as *unlisted* is free a
    or zip the contents manually and rename the file to `fortiplug.xpi`.
 3. **`about:addons`** → ⚙️ → **Install Add-on From File…** → select the file.
 
-### Pin the toolbar icon
+### Pin the toolbar button
 
 Firefox hides new extension icons in the **Extensions menu** (🧩 puzzle piece, right of the address bar):
 
 1. Click 🧩 → find **FortiPlug** → click its ⚙️ gear → **Pin to Toolbar**.
 2. Clicking the icon opens the popup with **On this page** (runnable actions) and **Features** (full list with usage).
 
-### Permissions
-
-On install Firefox asks to *access your data for all websites*. FortiPlug needs this because FortiGates live on arbitrary hosts/IPs and ports. The script activates **only** on pages it recognises as a FortiGate GUI and does nothing elsewhere. It requests no remote resources and sends nothing anywhere except your own FortiGate.
-
----
-
-## 🚀 How to use
+## Using FortiPlug
 
 ### Policy ID column
 
@@ -99,7 +83,7 @@ When **Policy & Objects → Firewall Policy** opens, FortiPlug shows **ID** imme
 
 The **FortiPlug** logo button appears at the bottom right of every FortiGate page.
 
-### 📋 Copy filtered policies
+### Copy filtered policies
 
 1. Filter the policy list as usual (search box, column filters, interface pair / sequence view).
 2. Click **FortiPlug → Copy config of filtered policies** or press **`Alt+Shift+C`**.
@@ -119,7 +103,7 @@ end
 
 The config comes from a configuration backup, so it matches `show` exactly. If your admin profile may not run backups, it is rebuilt from the REST API (a warning in the dialog tells you).
 
-### 📑 Copy / paste any policy
+### Copy / paste any policy
 
 1. **Right-click** a policy → **FortiPlug: Copy policy 49**.
 2. **Right-click** the target policy → **FortiPlug: Paste 49 above X** or **… below X**.
@@ -128,7 +112,7 @@ The config comes from a configuration backup, so it matches `show` exactly. If y
 
 The copied policy survives page reloads, so you can also paste on **another FortiGate** — as long as the referenced interfaces and objects exist there. Pasting a policy that was copied on a different host asks for confirmation first.
 
-### 🔀 Bulk edit interfaces
+### Bulk edit interfaces
 
 1. Select policies in the list (click / Ctrl+click) — or skip this and tick them in the dialog.
 2. Open the dialog: **FortiPlug → Bulk edit source / destination interfaces**, right-click → **FortiPlug: Bulk edit interfaces…**, or **`Alt+Shift+I`**.
@@ -149,9 +133,9 @@ The copied policy survives page reloads, so you can also paste on **another Fort
 
 ---
 
-### 🛡️ Check inbound VIP policies
+### Check inbound VIP policies
 
-The inbound and outbound checks look in the current VDOM for an address object, address group or address feed named `IP-Blocklist` or ending in `-IP-Blocklist`. When exactly one object matches, the generated CLI uses its configured name. Missing or ambiguous matches are reported for manual review.
+Both audits look for `eworx-IP-Blocklist` in the current VDOM’s address objects, groups and address feeds. That exact name takes priority. If it is absent, a single configured `IP-Blocklist` or `*-IP-Blocklist` can supply the name. The findings flag missing or ambiguous alternatives for review.
 
 1. Open **Policy & Objects → Firewall Policy**, then **FortiPlug → Check inbound VIP policies**. The audit reads the current VDOM’s complete IPv4 policy table regardless of GUI filters.
 2. Review the findings for each inbound path. FortiPlug identifies WAN ingress from interface roles, SD-WAN membership, and IPv4 default routes. It uses existing enabled VIP or VIP-group policies to identify the destination interface for each VIP or virtual server. Both inbound VIP and outbound checks skip `LB-EXADM`, `SYSLOG-IF`, `LB-SSLVPN-DNS`, `LB-DNS`, WiFi SSIDs in Bridge or Mesh mode, and any policy zones containing those interfaces.
@@ -159,7 +143,7 @@ The inbound and outbound checks look in the current VDOM for an address object, 
 
 The audit uses the existing GUI session and only reads firewall configuration. Denies in the same category share a multi-interface policy wherever they can use a common position. The CLI can move a narrowly scoped scanner exception above the grouped denies when it crosses no rule that could match the same traffic. The findings explain when grouping requires a split. An existing `all`-destination deny with VIP matching covers every published VIP on its interface path when it precedes the publishing allows. If an existing deny can close a gap from its current position, the CLI edits it by ID to re-enable the policy or enable `match-vip` as needed. If a wildcard ISDB deny is scoped to verified WAN source interfaces, the CLI appends missing ISDB entries to the existing policy. Denies with broader source interfaces are listed for review. It also flags unresolved VIP paths and missing source objects. The CLI applies to standard IPv4 policies with policy-based VIPs. Run the check again if the policy IDs or order change before you paste.
 
-### 🛡️ Check Outbound Policies
+### Check Outbound Policies
 
 1. Open **Policy & Objects → Firewall Policy**, then **FortiPlug → Check Outbound Policies**. The audit checks standard IPv4 policies in the current VDOM. It identifies Internet egress from WAN roles, SD-WAN uplinks and IPv4 default routes. It identifies internal interfaces from LAN and DMZ roles and existing outbound policy sources, excluding `ssl.root`.
 2. Review the four outbound deny categories. **SMB** and **Directory** use destination `all`. Directory covers `LDAP_UDP`, `LDAPS`, `LDAP`, `KERBEROS` and `Kerberos Password`. **Threats** uses the configured Botnet, Phishing, Proxy, Spam, Tor and Malicious ISDB destinations and `Hosting-Bulletproof.Hosting`. **Blocklist** uses the configured IP blocklist as the destination. All four use source `all` on their selected interfaces.
@@ -175,13 +159,13 @@ The lookup reads observations already available to FortiGate. ARP cache entries 
 
 FortiPlug uses vendor information from FortiGate when available. It matches remaining MAC prefixes locally against the public IEEE registry used by [WHOIS](https://github.com/arumes31/whois). The registry download sends no device addresses.
 
-### 🛡️ DoS Policy Check
+### DoS Policy Check
 
 Open **FortiPlug → DoS Policy Check** from the Firewall Policy or DoS Policy page. For SD-WAN, the DoS check uses the direct WAN member interfaces on FortiOS 7.4 and 7.6.0. From 7.6.1, it uses `virtual-wan-link` when the default SD-WAN zone is active, or detected Internet-facing custom SD-WAN zones when applicable. Ordinary firewall zones still use their zone names. If the firmware version is unavailable, SD-WAN targets are flagged for review.
 
 FortiPlug checks the scanner whitelist, then the Microsoft Teams whitelist, then the default policy. It proposes missing policies and targeted edits to existing policies, including explicit `move` commands where order needs to change. The scanner policy disables all anomalies. Teams and default policies use the configured thresholds and quarantine periods of two minutes and one day respectively. Missing whitelist address objects appear in the findings. Copy or download the CLI for use in the audited VDOM.
 
-### ✏️ Bulk rename policies
+### Bulk rename policies
 
 1. Select policies in the GUI, then open **FortiPlug → Bulk rename policies** or the corresponding right-click action. You can also tick policies in the dialog. Enable **Unnamed policies only** to show policies whose current saved name is empty or whitespace. The filter preserves selections and edits, but **Rename**, **Select all** and **Regenerate names** only affect visible rows. Hidden selections are counted and excluded from saving. Successfully renamed policies leave the unnamed view; clear the filter to review them again.
 2. Review the **SourceInterface-DestinationInterface_Description** preview. For example, with `_default=LAN`, a policy to `VLAN114` named `LANtoPortalManager` becomes `LAN-VLAN114_PortalManager`. The ID column and expandable policy details help identify each row.
@@ -192,7 +176,7 @@ FortiPlug checks the scanner whitelist, then the Microsoft Teams whitelist, then
 
 The description style uses `VL90-VL100_ALL` for an unnamed, always-on accept policy from `VL090` to `VL100` with source `all`, destination `all` and service `ALL`. Numeric VL labels drop leading zeros unless you supply an interface alias. The CSV retains the configured interface names.
 
-User, group and FSSO restrictions qualify the suggested purpose. For example, an LDAP group with common name `Access-Support_1stLVL` on a TCP9422/TCP9443 policy can produce `VL101-MGMT_ADM-MGMT-Support-L1`. Active posture tags supply a qualifier for tag-only rules and can distinguish policies with the same group. Expand **Policy details** or export the CSV to see the full groups, primary and secondary EMS tags, geographic tags, match logic and negation.
+User, group and FSSO restrictions qualify the suggested purpose. For example, corresponding support-group and management-port values can produce a description such as `ADM-MGMT-Support-L1`. Active posture tags supply a qualifier for tag-only rules and can distinguish policies with the same group. Expand **Policy details** or export the CSV to see the full groups, primary and secondary EMS tags, geographic tags, match logic and negation.
 
 #### Review descriptions by CSV
 
@@ -201,7 +185,7 @@ User, group and FSSO restrictions qualify the suggested purpose. For example, an
 3. **Import proposals** matches visible rows by firewall, VDOM, policy table, ID and UUID when available. It checks the current saved names and interfaces. An invalid or stale row rejects the import before any proposals are staged. Only visible rows marked `rename` are selected. FortiPlug rebuilds their names from its interface aliases and the imported description. Review errors in the preview and confirm the batch when ready.
 4. **Export rename report** downloads the save attempts made during this dialog, including retries, errors and timestamps. Successful rows remain in the report after they leave the unnamed filter. Export before closing the dialog.
 
-## ⚙️ Configuration
+## Configuration
 
 | Setting | Where | Default |
 |---|---|---|
@@ -216,43 +200,24 @@ After changing a file, reload the extension in `about:debugging` (or rebuild / r
 
 ---
 
-## 🩺 Troubleshooting
+## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| No **FP** button | Reload the FortiGate tab after installing / reloading the extension. Check FortiPlug is enabled in `about:addons`. |
+| FortiPlug logo button missing | Reload the FortiGate tab after installing / reloading the extension. Check FortiPlug is enabled in `about:addons`. |
 | *No "ID" column found* | Enable the **ID** column (see [Policy ID column](#policy-id-column)). |
 | No FortiPlug entries in the right-click menu | ID column visible? Then run **FortiPlug → Diagnose** right after the right-click and check the `Last right-click:` line. |
-| **Connected device lookup** | View link-up ports, detected devices, ARP entries, and MAC vendors. | FortiPlug button · toolbar popup |
 | *No GUI selection detected* in bulk edit | Tick the policies in the dialog. To improve detection, run **Diagnose** with rows selected and open an issue with the `Selected in GUI` / `Row elements` lines. |
 | *entry not found in datasource* | An interface isn't usable in policies on this FortiGate (member of SD-WAN, zone, switch, …). |
 | *Config backup not available* | Your admin profile lacks backup permission; the output was generated from the REST API instead. |
 
-**Diagnose** (FortiPlug button) prints everything FortiPlug detects — please include its output when opening an issue (redact names if needed).
+Before sharing **Diagnose** output in an issue, remove firewall hostnames, addresses, object names and other deployment details.
 
 ---
 
-## 🛠 Development
+## Development
 
-No build step, no dependencies — plain JavaScript loaded as content scripts.
-
-```
-fortiplug/
-├── manifest.json               # extension manifest (MV2)
-├── icons/fortiplug.svg
-├── popup/                      # toolbar popup: actions + feature list
-│   ├── popup.html
-│   └── popup.js
-└── src/
-    ├── core.js                 # feature registry, REST API (session + CSRF), UI (launcher, toast, modal)
-    ├── policy-names.js         # shared name limit, purpose extraction and structured shortening
-    ├── main.js                 # FortiGate detection, activation, popup messaging
-    └── features/
-        ├── copy-policies.js    # list detection (shared) + copy filtered policies + diagnose
-        ├── policy-clipboard.js # right-click copy / paste
-        ├── bulk-interfaces.js  # bulk interface editor
-        └── bulk-rename.js      # bulk rename with editable preview
-```
+The extension uses plain JavaScript with no build step. Firefox loads the content scripts in the order listed in [the manifest](manifest.json). Shared GUI and REST helpers live in [core.js](src/core.js), and each [feature](src/features) registers the actions it exposes.
 
 ### Adding a feature
 
@@ -270,12 +235,12 @@ fortiplug/
      });
    })();
    ```
-2. Add it to `content_scripts.js` in `manifest.json` (before `src/main.js`).
+2. Add its path to `content_scripts[0].js` in `manifest.json` (before `src/main.js`).
 3. Add a `<script>` tag for it in `popup/popup.html`.
 
 Useful helpers: `FP.request` / `FP.requestJson` (REST calls with session + CSRF), `FP.getVdom()`, `FP.policyList.collectList()` (IDs + selection of the current list), `FP.showModal`, `FP.toast`, `FP.copyText`.
 
-Run the naming and dialog regression tests with Node.js (no dependencies):
+Run the regression tests with Node.js (no dependencies):
 
 ```sh
 node --test tests/*.test.cjs
@@ -283,9 +248,5 @@ node --test tests/*.test.cjs
 
 Optionally set `FORTIPLUG_POLICY_SAMPLE` to the path of a local CLI policy excerpt to run the additional 43-policy reference check. This reads the file locally; the policy export is not included in the repository.
 
----
 
-<div align="center">
-<sub>Not affiliated with or endorsed by Fortinet. FortiGate and FortiOS are trademarks of Fortinet, Inc.<br>
-Use at your own risk — review changes before enabling pasted or edited policies.</sub>
-</div>
+FortiPlug is independent of Fortinet. FortiGate and FortiOS are trademarks of Fortinet, Inc.

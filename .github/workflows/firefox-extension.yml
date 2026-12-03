@@ -1,0 +1,27 @@
+name: Firefox extension checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Mozilla add-on lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Validate the Firefox extension
+        run: |
+          mkdir "$RUNNER_TEMP/fortiplug-extension"
+          cp -R manifest.json icons popup src "$RUNNER_TEMP/fortiplug-extension/"
+          cd "$RUNNER_TEMP"
+          npx --yes web-ext@10.8.0 lint --source-dir "$RUNNER_TEMP/fortiplug-extension" --boring

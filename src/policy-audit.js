@@ -12,6 +12,8 @@
   const overlaps = (refs, name) => name === 'any' ? refs.length > 0 : covers(refs, name);
   const includesBuiltin = (refs, name) => refs.some((ref) => ref.toLowerCase() === name);
   function resolveIpBlocklist(inventory) {
+    const preferred = 'eworx-IP-Blocklist';
+    if (inventory.has(preferred)) return { name: preferred };
     const matches = [...inventory].filter((name) => !/[\x00-\x1f\x7f]/.test(name) && /(?:^|-)IP-Blocklist$/i.test(name));
     if (matches.length === 1) return { name: matches[0] };
     return { name: null, issue: matches.length ? 'Multiple IP-Blocklist objects match; review the blocklist manually.' : 'IP-Blocklist' };
