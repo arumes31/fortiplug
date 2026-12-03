@@ -20,6 +20,7 @@
       "js": [
         "src/core.js",
         "src/policy-names.js",
+        "src/rename-review.js",
         "src/policy-audit.js",
         "src/features/copy-policies.js",
         "src/features/policy-id-column.js",

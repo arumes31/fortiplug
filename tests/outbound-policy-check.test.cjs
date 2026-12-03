@@ -14,7 +14,7 @@ const threats = [
   'Botnet-C&C.Server', 'Hosting-Bulletproof.Hosting', 'Phishing-Phishing.Server', 'Proxy-Proxy.Server', 'Spam-Spamming.Server',
   'Tor-Exit.Node', 'Tor-Relay.Node', 'Tor-Tor.Node', 'Malicious-Malicious.Server',
 ];
-const blocklist = 'eworx-IP-Blocklist';
+const blocklist = 'Example-IP-Blocklist';
 const rule = (policyid, fields = {}) => ({
   policyid, action: 'accept', status: 'enable', schedule: 'always', srcintf: refs('VL100'),
   dstintf: refs('virtual-wan-link'), srcaddr: refs('all'), dstaddr: refs('all'), service: refs('ALL'), ...fields,
@@ -135,7 +135,7 @@ test('generates the four baselines and groups VLANs, zones and WANs into multi-i
   assert.match(report.text, /set dstaddr "all"\n\s+set service "SMB"/);
   assert.match(report.text, /set service "KERBEROS" "Kerberos Password" "LDAP" "LDAPS" "LDAP_UDP"/);
   assert.match(report.text, /set internet-service enable\n\s+set internet-service-name .*"Hosting-Bulletproof.Hosting".*"Spam-Spamming.Server"/);
-  assert.match(report.text, /set dstaddr "eworx-IP-Blocklist"\n\s+set service "ALL"/);
+  assert.match(report.text, /set dstaddr "Example-IP-Blocklist"\n\s+set service "ALL"/);
   assert.equal((report.text.match(/"Tor-Relay.Node"/g) || []).length, 1);
   assert.match(report.text, /move 2 before 1\n\s+move 3 before 1\n\s+move 4 before 1\n\s+move 5 before 1/);
   assert.doesNotMatch(report.text, /Microsoft-Azure|internet-service-src|set match-vip|OTHER|x9/);
@@ -162,7 +162,7 @@ test('moves and re-enables matching denies and fills remaining coverage before a
   const report = await audit(fixture({
     'cmdb/firewall/policy': [
       deny(55, { status: 'disable', service: refs('SMB') }),
-      deny(56, { srcaddr: refs('LAN_Internal-Server'), dstaddr: refs(blocklist) }),
+      deny(56, { srcaddr: refs('LAN_LabServers'), dstaddr: refs(blocklist) }),
       deny(57, { 'internet-service': 'enable',
         'internet-service-name': refs(...threats.filter((name) => name !== 'Hosting-Bulletproof.Hosting')) }),
       rule(40),
@@ -173,7 +173,7 @@ test('moves and re-enables matching denies and fills remaining coverage before a
   assert.match(report.text, /edit 55\n\s+set status enable/);
   assert.doesNotMatch(report.text, /FP-Outbound-SMB|FP-Outbound-Directory|edit 56/);
   assert.match(report.text, /set internet-service-name "Hosting-Bulletproof.Hosting"\n/);
-  assert.match(report.text, /set dstaddr "eworx-IP-Blocklist"/);
+  assert.match(report.text, /set dstaddr "Example-IP-Blocklist"/);
   assert.match(report.text, /move 57 before 56\n\s+move 58 before 56\n\s+move 1 before 56\n\s+move 2 before 56/);
   assert.match(report.text, /edit 58\n\s+set status enable/);
 });
@@ -284,13 +284,22 @@ test('groups a WAN zone with a standalone WAN without including the zone member'
   assert.doesNotMatch(report.text, /"wan1"/);
 });
 
+test('ambiguous IP blocklists do not generate or move outbound blocklist policies', async () => {
+  const report = await audit(fixture({
+    'cmdb/firewall/addrgrp': refs('Lab-IP-Blocklist'),
+    'cmdb/firewall/policy': [rule(40), deny(42, { dstaddr: refs(blocklist) })],
+  }));
+  assert.match(report.notes.join(' '), /Multiple IP-Blocklist objects match/);
+  assert.doesNotMatch(report.text, /set dstaddr ".*IP-Blocklist"|move 42|edit 42/);
+});
+
 test('lists missing service and destination objects and omits unresolved references from CLI', async () => {
   const report = await audit(fixture({
     'cmdb/firewall.service/custom': refs('SMB', ...directory.slice(0, -1)),
     'cmdb/system/external-resource': [],
     'cmdb/firewall/internet-service-name': refs(...threats.slice(1)),
   }));
-  assert.match(report.notes.join(' '), /Required objects unavailable: Kerberos Password, Botnet-C&C.Server, eworx-IP-Blocklist/);
-  assert.doesNotMatch(report.text, /Kerberos Password|Botnet-C&C.Server|eworx-IP-Blocklist/);
+  assert.match(report.notes.join(' '), /Required objects unavailable: Kerberos Password, Botnet-C&C.Server, IP-Blocklist/);
+  assert.doesNotMatch(report.text, /Kerberos Password|Botnet-C&C.Server|Example-IP-Blocklist/);
   assert.match(report.text, /set service "SMB"/);
 });

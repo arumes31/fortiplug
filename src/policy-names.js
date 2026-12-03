@@ -37,7 +37,7 @@
   };
   const aliasFor = (name, rules) => rules.find((rule) => rule.key === name)?.value
     ?? rules.find((rule) => rule.key.endsWith('*') && name.startsWith(rule.key.slice(0, -1)))?.value;
-  const inferPurpose = ({ sources, destinations, sourceInterface = '', destinationInterface = '', sourceNegated = false, destinationNegated = false }, { rules = [], prefixes = ['H_', 'G_'], shortFqdn = true } = {}) => {
+  const inferPurpose = ({ sources, destinations, sourceInterface = '', destinationInterface = '', sourceNegated = false, destinationNegated = false }, { rules = [], prefixes = ['H_', 'G_'], shortFqdn = true, wholeLabels = false } = {}) => {
     const specific = (objects) => objects.some((name) => /^(?:all|all6|any|0\.0\.0\.0\/0|::\/0)$/i.test(name)) ? [] : [...new Set(objects)];
     const label = (name) => {
       const prefix = [...prefixes].sort((a, b) => b.length - a.length).find((prefix) => name.toLowerCase().startsWith(prefix.toLowerCase()));
@@ -50,6 +50,7 @@
     };
     const summarize = (objects) => {
       const labels = objects.map(label);
+      if (wholeLabels) return [...new Set(labels)].join('+');
       const kept = labels.length > 1 && labels[0] !== labels[1] && length(labels[0]) <= 12 && length(labels[1]) <= 12 ? 2 : 1;
       return labels.slice(0, kept).join('+') + (labels.length > kept ? `+${labels.length - kept}` : '');
     };
@@ -60,7 +61,7 @@
     const mark = (value, negated) => negated ? `NOT_${value}` : value;
     if (dst.length) {
       const target = mark(summarize(dst), destinationNegated);
-      if (src.length === 1 && dst.length === 1 && length(label(src[0])) <= 12 && length(target) <= 16) {
+      if (!wholeLabels && src.length === 1 && dst.length === 1 && length(label(src[0])) <= 12 && length(target) <= 16) {
         return { value: `${mark(label(src[0]), sourceNegated)}-${target}`, origin: 'source and destination', objects: [...src, ...dst] };
       }
       return { value: target, origin: 'destination', objects: dst };
