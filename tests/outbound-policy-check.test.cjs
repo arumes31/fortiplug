@@ -70,6 +70,12 @@ async function audit(config) {
   return modal;
 }
 
+test('prefers the configured eworx-IP-Blocklist when another blocklist is present', async () => {
+  const report = await audit(fixture({ 'cmdb/firewall/addrgrp': refs('eworx-IP-Blocklist') }));
+  assert.match(report.text, /set dstaddr "eworx-IP-Blocklist"/);
+  assert.doesNotMatch(report.text, /set dstaddr "Example-IP-Blocklist"/);
+});
+
 test('excludes ignored interfaces from outbound discovery and leaves mixed-scope denies alone', async () => {
   const report = await audit(fixture({
     'cmdb/system/interface': [{ name: 'VL100', role: 'lan' }, { name: 'LB-EXADM', role: 'dmz' }],
